@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>PrintCalc 3D</title>
 <meta name="claude:search" content="A 3D print cost and time calculator. Drop in an STL file to see it on a virtual build plate, set the printer, slicer, filament and electricity details, and read the filament weight, print time and total cost live. An optimizer suggests settings for a chosen balance of strength and speed. Estimates can be saved with their settings and STL and opened again later. Dark workshop-style page with a 3D viewer and monospace figures. Also known as an STL print estimator or filament cost calculator.">
+<meta name="description" content="Free 3D print cost calculator. Open an STL to estimate filament, print time and cost. Your files stay private to you.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <style>
@@ -528,57 +529,59 @@ $('csv').addEventListener('click',()=>save('csv','text/csv','\ufeff'+[['Item','V
 $('json').addEventListener('click',()=>save('json','application/json',JSON.stringify({part:M.name,settings:S,mesh:{triangles:M.g.tris,volume_cm3:R.V,surface_cm2:R.A,size_mm:[R.x,R.y,R.z]},
   result:{quantity:S.qty,filament_g:R.G,filament_m:R.M,print_seconds:Math.round(R.secs),plates:R.plates,parts_per_plate:R.perPlate,parts_per_spool:R.spool,energy_kwh:R.kwh,cost_usd:{...R.cost,total:R.total,each:R.each}}},null,2)));
 
-/* saved estimates
-   On claude.ai: one private document per estimate, plus the STL as a compressed upload.
-   Anywhere else (a copy opened from disk or another host): this browser's IndexedDB. */
-const LIMIT=32*1024*1024-1024,PACK_MAX=200*1024*1024;
+/* saved estimates: private to each person
+   Signed in on claude.ai with write access: documents under data/users/<id>, which no other viewer can read. The STL is
+   compressed and split into documents there too, because uploaded assets can be listed by the page's editors.
+   Everyone else (GitHub Pages, a copy on disk, outside visitors): this browser's IndexedDB, so nothing leaves the device. */
+const PART=240000,PARTS_MAX=34,PACK_MAX=200*1024*1024; // a document holds 256 KiB; 34 parts is about 6 MB compressed
 const b64=blob=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result.slice(f.result.indexOf(',')+1));f.onerror=()=>no(f.error);f.readAsDataURL(blob)});
 const pipe=(blob,t)=>new Response(blob.stream().pipeThrough(t));
-// STL is not an accepted upload type, so the bytes travel inside a JSON file.
-async function wrap(blob){
-  if(blob.size>PACK_MAX)return null;
-  const gz=typeof CompressionStream==='function',body=gz?await pipe(blob,new CompressionStream('gzip')).blob():blob;
-  if(body.size*4/3>LIMIT-200)return null;
-  return new Blob([`{"kind":"printcalc-stl","encoding":"${gz?'gzip+':''}base64","bytes":${blob.size},"data":"`,await b64(body),'"}'],{type:'application/json'});
-}
-async function unwrap(j){
-  const t=atob(j.data),u=new Uint8Array(t.length);for(let i=0;i<t.length;i++)u[i]=t.charCodeAt(i);
-  const b=new Blob([u]);return j.encoding.startsWith('gzip')?pipe(b,new DecompressionStream('gzip')).blob():b;
-}
-const again=async f=>{try{return await f()}catch(e){if(!/unavailable$/.test(e?.code||''))throw e;await new Promise(r=>setTimeout(r,600+Math.random()*900));return f()}};
+const again=async f=>{try{return await f()}catch(e){if(!/unavailable$|resource_exhausted/.test(e?.code||''))throw e;await new Promise(r=>setTimeout(r,800+Math.random()*900));return f()}};
 async function cloudStore(){
   const[db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]),uid=await user?.id();
-  if(!db||!uid)return null;
-  const col=db.collection('data/users/'+uid),ready=window.claude.use('assets').catch(()=>null);
-  return{note:'Saved privately with this page, so you can open them on your phone or computer.',
-    watch(next,err){col.limit(1000).onSnapshot(q=>next(q.docs.map(d=>({id:d.id,...d.data()})),!q.metadata.fromCache),err)},
+  if(!db||!uid||await user.can('data.write')===false)return null;
+  const col=db.collection('data/users/'+uid);
+  // A file's id ends in its number of parts, such as "k3f9-12".
+  const parts=id=>{const n=+String(id).split('-').pop();if(!(n>0&&n<=PARTS_MAX))throw Error('missing');const c=col.doc('files').collection(id);return Array.from({length:n},(_,i)=>c.doc('p'+i))};
+  const wipe=async id=>{for(const d of parts(id))await again(()=>d.delete())};
+  return{cloud:true,note:'Only you can see these. They are stored with this page under your Claude account, so they open on your other devices too.',
+    watch(next,err){return col.limit(1000).onSnapshot(q=>next(q.docs.map(d=>({id:d.id,...d.data()})),!q.metadata.fromCache),err)},
     id:()=>col.doc().id,put:(id,d)=>again(()=>col.doc(id).set(d)),patch:(id,d)=>again(()=>col.doc(id).update(d)),del:id=>again(()=>col.doc(id).delete()),
-    async putFile(b){
-      const as=await ready;if(!as)throw{why:'files cannot be stored in this view'};
-      const w=await wrap(b);if(!w)throw{why:'it is too large to store'};
-      try{return(await again(()=>as.upload(w,{type:'application/json'}))).id}
-      catch(e){throw{why:e?.code==='too_large'?'it is too large to store':e?.code==='quota_or_state'?'the file storage is full':'the upload failed'}}
+    async putFile(b,step){
+      const gz=typeof CompressionStream==='function',big={why:'it is too large to store'};
+      if(b.size>PACK_MAX)throw big;
+      const body=gz?await pipe(b,new CompressionStream('gzip')).blob():b;
+      if(body.size*4/3>PART*PARTS_MAX-8)throw big;
+      const t=await b64(body),n=Math.ceil(t.length/PART),id=Date.now().toString(36)+Math.random().toString(36).slice(2,8)+'-'+n,ds=parts(id);
+      try{for(let i=0;i<n;i++){step(i/n);await again(()=>ds[i].set({gz,d:t.slice(i*PART,(i+1)*PART)}))}}
+      catch(e){wipe(id).catch(()=>{});if(e?.code==='invalid_argument')throw e;throw{why:e?.code==='quota_exceeded'?'the storage is full':'the upload failed'}}
+      return id;
     },
-    async getFile(id){const r=await fetch('/_blob/'+encodeURIComponent(id));if(!r.ok)throw Error('missing');return unwrap(await r.json())},
-    async delFile(id){await(await ready)?.delete(id)}};
+    async getFile(id){
+      const got=await Promise.all(parts(id).map(d=>again(()=>d.get())));if(got.some(g=>!g.exists))throw Error('missing');
+      const t=atob(got.map(g=>g.data().d).join('')),u=new Uint8Array(t.length);for(let i=0;i<t.length;i++)u[i]=t.charCodeAt(i);
+      const b=new Blob([u]);return got[0].data().gz?pipe(b,new DecompressionStream('gzip')).blob():b;
+    },
+    delFile:wipe};
 }
 function localStore(){
   const open=new Promise((ok,no)=>{const q=indexedDB.open('printcalc',1);q.onupgradeneeded=()=>{q.result.createObjectStore('rows',{keyPath:'id'});q.result.createObjectStore('files')};q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
   const run=async(s,m,f)=>{const d=await open;return new Promise((ok,no)=>{const t=d.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>ok(q.result);t.onabort=t.onerror=()=>no(t.error||q.error)})};
   const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);let tell=()=>{};
   const all=()=>run('rows','readonly',o=>o.getAll()).then(r=>tell(r,true));
-  return{note:'Saved in this browser only. Clearing its site data removes them.',
-    watch(next,err){tell=next;all().catch(err)},id:uid,
-    put:(id,d)=>run('rows','readwrite',o=>o.put({...d,id})).then(all),
+  return{note:'Only you can see these. Your estimates and STL files stay in this browser and are never uploaded, so they do not show on other devices, and clearing this site\'s data removes them.',
+    watch(next,err){tell=next;all().catch(err);return()=>{tell=()=>{}}},id:uid,
+    put:(id,d)=>(navigator.storage?.persist?.().catch(()=>{}),run('rows','readwrite',o=>o.put({...d,id})).then(all)),
     patch:async(id,d)=>{const x=await run('rows','readonly',o=>o.get(id));await run('rows','readwrite',o=>o.put({...x,...d}));await all()},
     del:id=>run('rows','readwrite',o=>o.delete(id)).then(all),
     async putFile(b){const id=uid();try{await run('files','readwrite',o=>o.put(b,id))}catch{throw{why:'this browser has no room for it'}}return id},
     async getFile(id){const b=await run('files','readonly',o=>o.get(id));if(!b)throw Error('missing');return b},
     delFile:id=>run('files','readwrite',o=>o.delete(id))};
 }
+const HERE='printcalc.here'; // set once the page refuses this visitor's saves, so later visits look in this browser
 let store=null,saved=[],sure='',saving=false,settled=false,held=false,baseNote='';
 const say=t=>$('said').textContent=t;
-const storeError=e=>e?.code==='quota_exceeded'?'Storage is full. Delete an older estimate and try again.':'Could not reach your saved estimates. Check your connection and try again.';
+const storeError=e=>e?.code==='quota_exceeded'||e?.name==='QuotaExceededError'?'Storage is full. Delete an older estimate and try again.':store&&!store.cloud?'This browser is blocking saved data. A private window or strict privacy setting can cause that.':'Could not reach your saved estimates. Check your connection and try again.';
 function marks(){
   const has=!!M?.id&&saved.some(r=>r.id===M.id);
   $('save').textContent=saving?'Saving…':has?'Update saved estimate':'Save estimate';$('saveNew').hidden=!has;
@@ -608,11 +611,16 @@ async function saveNow(fresh){
     settings:{...S},turns:[...m.turns],mesh:{...m.g},result:pickResult(),file:m.fileId||null,fileSize:m.file?.size||m.fileSize||0};
   saving=true;marks();say('');let made=null,why='';
   try{
-    if(m.file&&!m.fileId)try{made=await store.putFile(m.file);doc.file=made}catch(e){why=e?.why||'the upload failed'}
+    if(m.file&&!m.fileId)try{made=await store.putFile(m.file,f=>{$('save').textContent=`Saving… ${Math.round(f*100)}%`});doc.file=made}catch(e){if(e?.code)throw e;why=e?.why||'the upload failed'}
     const id=old?m.id:store.id();
     await store.put(id,doc);m.id=id;m.fileId=doc.file;m.fileSize=doc.fileSize;
     say(why?`Saved the settings and results, but not the STL, because ${why}.`:old?'Saved estimate updated.':'Saved.');
-  }catch(e){if(made)store.delFile(made).catch(()=>{});say(storeError(e))}
+  }catch(e){
+    if(made)store.delFile(made).catch(()=>{});
+    // A visitor who may read but not write is refused here: keep their work in this browser instead.
+    if(store?.cloud&&!saved.length&&['invalid_argument','not_granted'].includes(e?.code)){saving=false;m.id=m.fileId=null;try{localStorage.setItem(HERE,'1')}catch{}use(localStore());return saveNow(true)}
+    say(storeError(e));
+  }
   saving=false;marks();
 }
 $('save').addEventListener('click',()=>saveNow(false));$('saveNew').addEventListener('click',()=>saveNow(true));
@@ -661,15 +669,20 @@ $('saves').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==
 $('saves').addEventListener('focusout',()=>setTimeout(()=>{if(held)drawSaves()}));
 async function startStore(){
   marks();
-  try{store=hosted?await cloudStore():localStore()}catch{store=null}
-  if(!store){$('saveNote').textContent='Saving is not available in this view. Sign in to Claude and open the page again.';marks();return}
-  baseNote=store.note;
+  let cloud=null,here=false;try{here=!!localStorage.getItem(HERE)}catch{}
+  if(hosted&&!here)try{cloud=await cloudStore()}catch{}
+  use(cloud||localStore());
+}
+let unwatch=null;
+function use(st){
+  unwatch?.();store=st;settled=false;saved=[];baseNote=st.note;
   const slow=setTimeout(()=>{$('saveNote').textContent='Still trying to reach your saved estimates…'},1e4);
-  store.watch((rows,final)=>{
+  unwatch=st.watch((rows,final)=>{
+    if(store!==st)return;
     if(final){clearTimeout(slow);settled=true}
     saved=rows.sort((a,b)=>String(b.savedAt).localeCompare(String(a.savedAt)));
     if(final||rows.length)drawSaves();else marks();
-  },e=>{clearTimeout(slow);settled=false;$('saveNote').textContent=storeError(e)+' Reload the page to reconnect.';store=null;marks()});
+  },e=>{if(store!==st)return;clearTimeout(slow);settled=false;$('saveNote').textContent=storeError(e)+(st.cloud?' Reload the page to reconnect.':'');store=null;marks()});
   marks();
 }
 
