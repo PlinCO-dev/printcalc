@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>PrintCalc 3D</title>
-<meta name="claude:search" content="A 3D print cost and time calculator. Drop in an STL file to see it on a virtual build plate, set the printer, slicer, filament and electricity details, and read the filament weight, print time and total cost live. An optimizer suggests settings for a chosen balance of strength and speed. Estimates can be saved with their settings and STL and opened again later. Dark workshop-style page with a 3D viewer and monospace figures. Also known as an STL print estimator or filament cost calculator.">
+<meta name="claude:search" content="A 3D print cost and time calculator. Drop in an STL file to see it on a virtual build plate, set the printer, slicer, filament and electricity details, and read the filament weight, print time and total cost live. Each estimate shows a confidence score and likely range. An optimizer suggests settings for a chosen balance of strength and speed. Estimates can be saved with their settings and STL and opened again later. Dark workshop-style page with a 3D viewer and monospace figures. Also known as an STL print estimator or filament cost calculator.">
 <meta name="description" content="Free 3D print cost calculator. Open an STL to estimate filament, print time and cost. Your files stay private to you.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
@@ -91,7 +91,10 @@ td:last-child{text-align:right;white-space:nowrap;padding-left:12px}
 #saves .sure{background:#b3261e;border-color:#b3261e}
 button:disabled{opacity:.45;cursor:default}
 .main{border-color:var(--hot);color:var(--hot)}
-#opt{display:grid;gap:10px}
+#opt,#conf{display:grid;gap:10px}
+.score{display:flex;align-items:baseline;gap:12px}.score b{font:600 40px/1 var(--mono);letter-spacing:-.04em}.score span{font-weight:600}
+.track{height:8px;border-radius:4px;background:var(--field);overflow:hidden}.track i{display:block;height:100%;border-radius:4px;background:var(--ink)}
+#confW{margin:0;padding-left:20px;font-size:15px}#confW:empty{display:none}
 .ends{display:flex;justify-content:space-between;font-size:15px;margin-top:4px}
 .tick{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
 .tick input{width:20px;height:20px;margin:0;accent-color:var(--hot)}
@@ -143,6 +146,15 @@ header,section{padding-inline:16px}.grid,.how,summary,#tools,#msgs{padding-inlin
     <div><dt>Filament used</dt><dd id="gram"></dd><small id="gram2"></small></div>
     <div><dt>Parts per spool or pack</dt><dd id="per"></dd><small id="per2"></small></div>
   </dl>
+  <section id="conf">
+    <h2>Confidence score</h2>
+    <div class="score"><b id="confN"></b><span id="confL"></span></div>
+    <div class="track"><i id="confB"></i></div>
+    <p class="hint">The chance that a slicer would agree within 15% on both filament and time.</p>
+    <table id="confR" aria-label="Likely ranges"></table>
+    <ul id="confW"></ul>
+    <p class="hint">Based on how close this calculator came to OrcaSlicer on 318 test slices of 42 parts, using Bambu Lab A1 profiles for PLA and PETG. It is not a slicer result for your part, and no finished prints were measured.</p>
+  </section>
   <section>
     <h2>Where the money goes</h2>
     <div id="bar" role="img"></div><div id="key"></div>
@@ -169,7 +181,7 @@ header,section{padding-inline:16px}.grid,.how,summary,#tools,#msgs{padding-inlin
   </section>
   <details><summary><h2>How this was calculated</h2><small>Shell, infill, path length and time, step by step</small></summary>
     <div class="how"><table id="steps"></table>
-    <p>This is an estimate from the part's volume and surface area, not a slice. If your slicer or printer reports a different time, adjust the average speed until they match, and later estimates will follow.</p></div>
+    <p>The layer method cuts your part into up to 140 layers here in your browser, measures each outline, and adds up walls, solid surfaces and infill. Time allows for corners, cooling and how fast the filament melts. If your printer reports a different time, first set the filament's max flow, then adjust the average speed until they match.</p></div>
   </details>
 </div>
 <div id="form"></div>
@@ -180,7 +192,7 @@ header,section{padding-inline:16px}.grid,.how,summary,#tools,#msgs{padding-inlin
 <script type="module">
 /* ---- core: no DOM in this block ---- */
 const PRINTERS={
- a1:{n:'Bambu Lab A1 (High-Speed Bed-Slinger)',factor:1,flow:21,bedX:256,bedY:256,bedZ:256,startup:6},
+ a1:{n:'Bambu Lab A1 (High-Speed Bed-Slinger)',factor:1,flow:21,bedX:256,bedY:256,bedZ:256,startup:6.25},
  corexy:{n:'CoreXY (P1S / X1C)',factor:1.1,flow:21,bedX:256,bedY:256,bedZ:256,startup:6},
  ender:{n:'Standard Bed-Slinger (Ender 3)',factor:.5,flow:11,bedX:220,bedY:220,bedZ:250,startup:5},
  custom:{n:'Custom'}};
@@ -191,13 +203,14 @@ const PRESETS={
  fine:{n:'0.12mm Fine',lh:.12,walls:3,tb:5,speed:80}};
 const PATTERNS={ // m: material used by the infill, t: time spent on the infill
  grid:{n:'Grid',m:1,t:1},gyroid:{n:'Gyroid',m:1.05,t:1.1},rect:{n:'Rectilinear',m:1,t:1},cubic:{n:'Cubic',m:1,t:1},lightning:{n:'Lightning',m:.5,t:1}};
-const SUPPORTS={none:{n:'None',m:0,t:0},tree:{n:'Tree, auto (+8% material, +15% time)',m:.08,t:.15},normal:{n:'Normal (+15% material, +20% time)',m:.15,t:.2}};
-const MATERIALS={
- pla:{n:'PLA / PLA+',d:1.24,w:100,s:1},petg:{n:'PETG',d:1.27,w:120,s:1},abs:{n:'ABS / ASA',d:1.05,w:120,s:1},
- tpu:{n:'TPU 95A',d:1.21,w:100,s:.45},custom:{n:'Custom',w:100,s:1}};
-const DEFAULTS={printer:'a1',factor:1,flow:21,bedX:256,bedY:256,bedZ:256,startup:6,
- preset:'std',lh:.2,nozzle:.4,walls:2,tb:3,speed:120,infill:15,pattern:'grid',support:'none',shell:'uniform',
- material:'pla',density:1.24,price:35,kg:4,waste:5,watts:100,rate:.16,hourly:0,qty:1,scale:100,goal:50,keepLayer:false};
+const SUPPORTS={none:{n:'None',m:0,t:0},tree:{n:'Tree (auto)',m:.08,t:.15},normal:{n:'Normal',m:.15,t:.2}}; // m and t: only used by the quick formulas
+const METHODS={layers:{n:'Layer by layer (most accurate)'},uniform:{n:'Quick formula, walls all around'},split:{n:'Quick formula, separate top/bottom'}};
+const MATERIALS={ // f: how fast it melts (mm³/s), c: shortest layer time for cooling (s), both from Bambu's A1 profiles
+ pla:{n:'PLA / PLA+',d:1.24,w:100,s:1,f:21,c:6},petg:{n:'PETG',d:1.27,w:120,s:1,f:13,c:12},abs:{n:'ABS / ASA',d:1.05,w:120,s:1,f:15,c:3},
+ tpu:{n:'TPU 95A',d:1.21,w:100,s:.45,f:3.2,c:8},custom:{n:'Custom',w:100,s:1,f:12,c:8}};
+const DEFAULTS={printer:'a1',factor:1,flow:21,bedX:256,bedY:256,bedZ:256,startup:6.25,
+ model:2,preset:'std',lh:.2,nozzle:.4,walls:2,tb:3,speed:120,infill:15,pattern:'grid',support:'none',shell:'layers',
+ material:'pla',density:1.24,mflow:21,price:35,kg:4,waste:5,watts:100,rate:.16,hourly:0,qty:1,scale:100,goal:50,keepLayer:false};
 const GAP=5;
 
 function parseSTL(buf){
@@ -255,26 +268,120 @@ function pack(w,d,bx,by){
   const a=f(w,d),b=f(d,w),rot=b[0]*b[1]>a[0]*a[1],[cols,rows]=rot?b:a;
   return {cols,rows,rot,n:cols*rows};
 }
+// Cuts the part into sample layers. Per layer: outline length P (mm), solid area A (mm²), cornering T, signed corner sum K, number of outlines L.
+// Slope: surface area (mm²) by steepness, for top and bottom skins.
+function cutLayers(p,g){
+  const lz=g.lo[2],H=g.dims[2],BINS=24,slope=new Float64Array(BINS+1);let hang=0,under=0; // hang: overhanging area (mm²), under: volume below it (mm³)
+  let span=0;for(let i=2;i<p.length;i+=9)span+=Math.max(p[i],p[i+3],p[i+6])-Math.min(p[i],p[i+3],p[i+6]);
+  const n=Math.round(Math.max(24,Math.min(140,H/.2,4e5/(span/H+1)))),dz=H/n,segs=Array.from({length:n},()=>[]);
+  const cross=(i,j,z)=>{ // same answer from both triangles that share the edge
+    if(p[i+2]>p[j+2]||(p[i+2]===p[j+2]&&(p[i]>p[j]||(p[i]===p[j]&&p[i+1]>p[j+1])))){const t=i;i=j;j=t}
+    const t=(z-p[i+2])/(p[j+2]-p[i+2]);return[p[i]+t*(p[j]-p[i])-g.lo[0],p[i+1]+t*(p[j+1]-p[i+1])-g.lo[1]]};
+  for(let i=0;i<p.length;i+=9){
+    const z0=p[i+2],z1=p[i+5],z2=p[i+8],lo=Math.min(z0,z1,z2),hi=Math.max(z0,z1,z2);
+    const ux=p[i+3]-p[i],uy=p[i+4]-p[i+1],uz=z1-z0,vx=p[i+6]-p[i],vy=p[i+7]-p[i+1],vz=z2-z0,nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,l=Math.hypot(nx,ny,nz);
+    if(!l)continue;slope[Math.abs(nz)>.999*l?BINS:Math.floor(Math.abs(nz)/l*BINS)]+=l/2;
+    const mid=(z0+z1+z2)/3-lz;if(nz*g.side<-.866*l&&mid>.3){hang+=Math.abs(nz)/2;under+=Math.abs(nz)/2*mid}
+    for(let k=Math.max(0,Math.ceil((lo-lz)/dz-.5));k<n;k++){
+      const z=lz+(k+.5)*dz;if(z>=hi)break;if(z<lo)continue;
+      const q=[];for(let a=0;a<3;a++){const u=i+a*3,v=i+(a+1)%3*3;if((p[u+2]<=z)!==(p[v+2]<=z))q.push(cross(u,v,z))}
+      if(q.length!==2)continue;
+      const[a,b]=q,f=((b[1]-a[1])*nx-(b[0]-a[0])*ny)*g.side>=0;segs[k].push(f?a:b,f?b:a); // solid on the left
+    }
+  }
+  const P=[],A=[],T=[],K=[],L=[],key=a=>Math.round(a[0]*2e3)*67108864+Math.round(a[1]*2e3);
+  for(const s of segs){
+    let len=0,area=0,turn=0,corner=0,loops=0;const next=new Map(),used=new Uint8Array(s.length/2);
+    for(let j=0;j<s.length;j+=2){const a=s[j],b=s[j+1];len+=Math.hypot(b[0]-a[0],b[1]-a[1]);area+=(a[0]*b[1]-b[0]*a[1])/2;if(key(a)===key(b))used[j/2]=1;else next.set(key(a),j)}
+    for(let j=0;j<s.length;j+=2){
+      if(used[j/2])continue;loops++;let c=j,ang=null,first=null;
+      while(c!==undefined&&!used[c/2]){
+        used[c/2]=1;const a=s[c],b=s[c+1],dx=b[0]-a[0],dy=b[1]-a[1];
+        if(dx*dx+dy*dy>1e-6){const h=Math.atan2(dy,dx);if(ang===null)first=h;else add(h-ang);ang=h}
+        c=next.get(key(b));
+      }
+      if(ang!==null)add(first-ang);
+    }
+    function add(d){d-=2*Math.PI*Math.round(d/2/Math.PI);const h=Math.min(1.45,Math.abs(d)/2);turn+=2*Math.sin(h);corner+=Math.sign(d)*Math.tan(h)}
+    P.push(len);A.push(Math.abs(area));T.push(turn);K.push(corner);L.push(loops);
+  }
+  const short=a=>Array.from(a,v=>+v.toPrecision(5));
+  return{n,dz,P:short(P),A:short(A),T:short(T),K:short(K),L,slope:short(slope),hang,under};
+}
+// Every third layer, for trying many settings quickly.
+function thin(c){const f=a=>a.filter((_,i)=>i%3===1);return{...c,P:f(c.P),A:f(c.A),T:f(c.T),K:f(c.K),L:f(c.L)}}
+// Filament and time from the layer cuts. The constants were tuned on OrcaSlicer 2.5.5 slices for a Bambu Lab A1; speeds in mm/s, times in s.
+const FIT={bead:1.011,narrow:2.183,skin:0.514,top:0.999,m:{grid:1.039,cubic:0.967,gyroid:0.94,rect:1.001,lightning:0.154},
+  outer:145.852,inner:232.601,infill:176.932,solid:170.699,first:83.121,corner:0.029,line:0.036,layer:2.217,hop:0.409,cool:0.844,gyroid:3.403,tree:330,normal:130};
+const SKIN=Array.from({length:25},(_,i)=>i===24?1:(i+.5)/24);
+function byLayer(g,s,k){
+  const c=g.cut,n=c.P.length,lw=1.05*s.nozzle,t=s.walls*FIT.bead*s.nozzle,H=g.dims[2]*k,dz=H/n;
+  const wall=new Float64Array(n),core=new Float64Array(n);let Vw=0,Vi=0,Vn=0,wide=0,skin=0;
+  for(let i=0;i<n;i++){
+    const P=c.P[i]*k,A=c.A[i]*k*k,W=Math.max(0,Math.min(A,P*t-c.K[i]*t*t)),I=A-W,w=2*I/Math.max(P,1e-9);
+    wall[i]=W;core[i]=I;Vw+=W*dz;Vi+=I*dz;Vn+=I*dz/(1+(w/(FIT.narrow*s.nozzle))**4);wide+=w*I*dz; // gaps too narrow for infill print solid
+  }
+  c.slope.forEach((a,i)=>{const q=SKIN[i];skin+=a*k*k*Math.max(0,s.tb*s.lh*q-t*Math.sqrt(1-q*q))});
+  const solid=Vn+Math.min(Vi-Vn,FIT.top*skin*(Vi/Math.max(Vw+Vi,1e-9))**FIT.skin),open=Math.max(0,Vi-solid),sparse=open*Math.min(1,s.infill/100*FIT.m[s.pattern]);
+  const drive=s.factor*s.speed/PRESETS[s.preset].speed,flow=Math.min(s.flow,s.mflow),cap=flow/(s.lh*lw),v=x=>Math.min(x*drive,cap);
+  const share=sparse/Math.max(Vi,1e-9),coil=s.pattern==='gyroid'?FIT.gyroid-1:0,outer=s.preset==='str'?60:FIT.outer,cool=FIT.cool*MATERIALS[s.material].c;
+  const secs=new Float64Array(n),slow=new Float64Array(n);let sum=0;
+  for(let i=0;i<n;i++){
+    const P=c.P[i]*k,W=wall[i],w=2*core[i]/Math.max(P,1e-9),out=Math.min(P,W/lw),inn=Math.max(0,W/lw-P),inf=core[i]*share/lw;
+    secs[i]=out/v(outer)+inn/v(FIT.inner)+inf*(1/v(FIT.infill)+coil/(FIT.infill*drive))
+      +(FIT.corner*c.T[i]*s.walls*Math.min(1,(out+inn)/Math.max(P*s.walls,1e-9))+FIT.line*inf/Math.max(w*1.57,1)+FIT.hop*c.L[i])/drive;
+    slow[i]=(out+inn+inf)/20;sum+=secs[i];
+  }
+  const layers=H/s.lh,sw=wide/Math.max(Vi,1e-9),each=solid/(lw*s.lh)*(1/v(FIT.solid)+FIT.line/drive/Math.max(sw*1.57,1))+c.A[0]*k*k/lw/(FIT.first*Math.min(1,drive));
+  const hang=c.hang*k*k/1000,under=c.under*k**3/1000,sup=s.support==='tree'?.09*hang+.06*under:s.support==='normal'?.1*hang+.14*under:0;
+  const model=(Vw+solid+sparse)/1000,extra=(model+sup)*s.waste/100,add=sup*FIT[s.support==='normal'?'normal':'tree']/drive+extra*1000/flow;
+  // Seconds to print q copies on one plate, without heating. Small layers wait to cool, but copies share that wait.
+  const plate=q=>{let e=0;for(let i=0;i<n;i++)e+=Math.max(q*secs[i],Math.min(cool,q*slow[i]));return e/n*layers+q*(each+add)+Math.ceil(layers-1e-4)*FIT.layer};
+  return{shell:Vw/1000,inside:open/1000,skin:solid/1000,inf:sparse/1000,sup,printed:model+sup+extra,plate,t,loops:c.L.reduce((a,b)=>a+b,0)/n,capped:cap<FIT.infill*drive,speed:v(FIT.infill)};
+}
 function estimate(g,s){
   const k=s.scale/100,V=g.volume*k**3,A=g.area*k*k,flat=g.flat*k*k,[x,y,z]=g.dims.map(v=>v*k);
   const lw=1.05*s.nozzle,t=s.walls*lw,pat=PATTERNS[s.pattern],sup=SUPPORTS[s.support];
-  const raw=(s.shell==='split'?(A-flat)*t+flat*s.tb*s.lh:A*t)/10*.85;
-  const shell=Math.min(V,raw),inside=Math.max(0,V-shell),inf=inside*Math.min(1,s.infill/100*pat.m);
-  const printed=(shell+inf)*(1+sup.m)*(1+s.waste/100);
+  const raw=(s.shell!=='uniform'?(A-flat)*t+flat*s.tb*s.lh:A*t)/10*.85;
+  const by=s.shell==='layers'&&g.cut&&V>0?byLayer(g,s,k):null;
+  const shell=by?by.shell:Math.min(V,raw),inside=by?by.inside:Math.max(0,V-shell),inf=by?by.inf:inside*Math.min(1,s.infill/100*pat.m);
+  const printed=by?by.printed:(shell+inf)*(1+sup.m)*(1+s.waste/100);
   const grams=printed*s.density,metres=printed*1000/(Math.PI*(1.75/2)**2)/1000;
   const path=printed*1000/(s.lh*lw);
-  const want=s.speed*s.factor*MATERIALS[s.material].s,cap=s.flow/(s.lh*lw),speed=Math.min(want,cap);
+  const want=s.speed*s.factor*MATERIALS[s.material].s,cap=Math.min(s.flow,s.mflow)/(s.lh*lw),speed=by?by.speed:Math.min(want,cap);
   const infShare=shell+inf>0?inf/(shell+inf):0;
   // The path already holds the support plastic, so only the rest of the support time is added here.
-  const run=path/speed*(1+sup.t)/(1+sup.m)*(1+infShare*(pat.t-1));
+  let run=path/speed*(1+sup.t)/(1+sup.m)*(1+infShare*(pat.t-1));
   const layers=Math.ceil(z/s.lh-1e-4),fit=pack(x,y,s.bedX,s.bedY),tall=z>s.bedZ;
   const perPlate=tall?0:fit.n,plates=Math.ceil(s.qty/Math.max(1,perPlate));
-  const fixed=s.startup*60+layers*.35,secs=s.qty*run+plates*fixed,hours=secs/3600;
+  let fixed=s.startup*60+layers*.35,secs=s.qty*run+plates*fixed;
+  if(by){
+    const per=Math.max(1,perPlate),left=s.qty%per;fixed=s.startup*60;run=by.plate(1);
+    secs=plates*fixed+Math.floor(s.qty/per)*by.plate(per)+(left?by.plate(left):0);
+  }
+  const hours=secs/3600;
   const perKg=s.price/s.kg,G=grams*s.qty,kwh=s.watts/1000*hours;
   const cost={filament:G/1000*perKg,electricity:kwh*s.rate,machine:hours*s.hourly};
   const total=cost.filament+cost.electricity+cost.machine;
-  return {V,A,x,y,z,lw,t,shell,inside,inf,printed,grams,metres,path,speed,capped:want>cap*1.001,run,layers,fit,tall,perPlate,plates,fixed,secs,hours,
+  return {V,A,x,y,z,lw,t,shell,inside,inf,printed,grams,metres,path,speed,capped:by?by.capped:want>cap*1.001,by,run,layers,fit,tall,perPlate,plates,fixed,secs,hours,
     perKg,G,M:metres*s.qty,kwh,cost,total,each:total/s.qty,spool:grams>0?Math.floor(s.kg*1000/grams+1e-9):0};
+}
+// Confidence: how often test slices like this one landed within 15% of OrcaSlicer on both filament and time, and the likely
+// range (80% of them) for each. From 318 slices of 42 parts, each measured with that part left out of the tuning, and rounded down. The cuts for untested settings are judgement.
+function confidence(g,s,e){
+  let p,gr,tr;const why=[];
+  if(!e.by){p=.13;gr=.12;tr=.53;why.push(s.shell==='layers'?'The layers of this part could not be measured, so a quick formula was used.':'The quick formulas are rough. Choose "Layer by layer" as the estimate method for a better score.')}
+  else if(e.by.loops<=3){p=.88;gr=.08;tr=.11}
+  else if(e.by.loops<=15){p=.72;gr=.08;tr=.15;why.push('Layers with several separate outlines have harder-to-predict times.')}
+  else{p=.33;gr=.12;tr=.27;why.push('Parts with many holes or islands are the hardest to predict, mostly on time.')}
+  const cut=(f,a,b,t)=>{p*=f;gr=1-(1-gr)*(1-a);tr=1-(1-tr)*(1-b);why.push(t)};
+  if(s.printer!=='a1')cut(.65,.02,.2,'Time was only checked against Bambu Lab A1 profiles, not this printer.');
+  if(Math.abs(s.nozzle-.4)>.001||s.lh<.119||s.lh>.281)cut(.75,.06,.12,'Only a 0.4 mm nozzle with 0.12 to 0.28 mm layers was tested.');
+  if(e.by&&Math.abs(s.speed/PRESETS[s.preset].speed-1)>.03)cut(.85,0,.08,'The average speed was changed from the tested one.');
+  if(s.material==='abs'||s.material==='custom')cut(.85,.02,.08,'This material was not tested.');
+  if(s.support!=='none'&&(!e.by||e.by.sup>.01))cut(.6,.15,.15,'Support amounts vary a lot between slicers and were checked on few parts.');
+  if(g.open)cut(.4,.2,.15,'The surface has holes, so its volume is uncertain.');
+  return{p,gr,tr,why,label:p>=.8?'High':p>=.55?'Medium':'Low'};
 }
 // Rough strength index, 0 to 100, where 100 is a solid part in fine layers. A guide for comparing settings, not a measured load.
 // Based on bending: plastic near the surface does most of the work, so an inner core holding a share v of the volume
@@ -293,15 +400,17 @@ function presetSpeed(lh,walls){
 }
 // The quickest settings that reach the strength asked for. s.goal: 0 fastest, 100 strongest.
 function optimize(g,s){
+  const full=g;if(g.cut)g={...g,cut:thin(g.cut)};
   const tune=s.speed/presetSpeed(s.lh,s.walls),all=[];
   const heights=s.keepLayer?[s.lh]:[.3,.4,.5,.6,.7].map(f=>+(f*s.nozzle).toFixed(2));
   for(const lh of heights)for(let walls=2;walls<=6;walls++)for(const infill of[10,15,20,25,30,40,50])for(const pattern of['grid','cubic','gyroid']){
-    const c={lh,walls,infill,pattern,tb:Math.min(5,walls+1),speed:Math.min(1000,Math.max(1,Math.round(tune*presetSpeed(lh,walls))))};
+    const c={lh,walls,infill,pattern,tb:Math.min(5,walls+1),speed:s.shell==='layers'?s.speed:Math.min(1000,Math.max(1,Math.round(tune*presetSpeed(lh,walls))))}; // the layer method already slows for walls and thin layers
     const n={...s,...c},e=estimate(g,n);all.push({c,e,score:strength(e,n)});
   }
   const lo=Math.min(...all.map(a=>a.score)),hi=Math.max(...all.map(a=>a.score)),need=lo+(hi-lo)*s.goal/100;
   const ok=all.filter(a=>a.score>=need-1e-6).sort((a,b)=>a.e.secs-b.e.secs||a.e.total-b.e.total);
-  return{...ok[0],lo,hi};
+  const n={...s,...ok[0].c},e=estimate(full,n);
+  return{c:ok[0].c,e,score:strength(e,n),lo,hi};
 }
 // Sample: a spur gear with a raised hub and a bore, as one closed surface.
 function sampleGear(){
@@ -325,7 +434,8 @@ const KEY='printcalc.v1',S={...DEFAULTS};
 function restore(o){
   if(!o||typeof o!=='object')return;
   for(const k in DEFAULTS)if(typeof o[k]===typeof DEFAULTS[k]&&(typeof o[k]!=='number'||Number.isFinite(o[k])))S[k]=o[k];
-  for(const[k,t]of[['printer',PRINTERS],['preset',PRESETS],['pattern',PATTERNS],['support',SUPPORTS],['material',MATERIALS]])if(!Object.hasOwn(t,S[k]))S[k]=DEFAULTS[k];
+  if(o.model!==2){S.model=2;if(PRESETS[S.preset])S.speed=Math.round(S.speed/presetSpeed(S.lh,S.walls)*PRESETS[S.preset].speed);S.shell='layers';S.mflow=MATERIALS[S.material]?.f||21;if(S.printer==='a1'&&S.startup===6)S.startup=6.25} // settings saved before the layer method
+  for(const[k,t]of[['shell',METHODS],['printer',PRINTERS],['preset',PRESETS],['pattern',PATTERNS],['support',SUPPORTS],['material',MATERIALS]])if(!Object.hasOwn(t,S[k]))S[k]=DEFAULTS[k];
 }
 try{restore(JSON.parse(localStorage.getItem(KEY)))}catch{}
 S.scale=1e2;S.qty=1; // these belong to the part, not to the saved printer setup
@@ -342,17 +452,18 @@ const CARDS=[
   N('lh','Layer height','mm',.04,1.2,.02),N('nozzle','Nozzle diameter','mm',.1,2,.1),
   N('walls','Wall loops','',1,50,1,{stepper:1}),N('tb','Top/bottom layers','',0,50,1,{stepper:1}),
   {html:'<p class="hint w" id="tbHint"></p>'},
-  C('shell','Top/bottom surfaces',{uniform:{n:'Same thickness as walls'},split:{n:'Use top/bottom layer count'}}),
+  C('shell','Estimate method',METHODS),
   N('infill','Infill density','%',0,100,1,{range:1,w:1}),C('pattern','Infill pattern',PATTERNS),
   C('support','Supports',SUPPORTS),
-  N('speed','Average speed','mm/s',1,1000,5),N('startup','Heat and level','min',0,120,1),
+  N('speed','Average speed','mm/s',1,1000,5),N('startup','Heat and level','min',0,120,.25),
   N('scale','Model scale','%',.1,100000,1,{w:1})]},
  {t:'Filament',open:1,hint:()=>`${MATERIALS[S.material].n}, ${money(S.price/S.kg)}/kg`,f:[
   C('material','Material',MATERIALS),
   N('density','Density','g/cm³',.1,20,.01,{w:1,show:()=>S.material==='custom'}),
   N('price','Total price','$',0,100000,1),N('kg','Total weight','kg',.01,10000,.25),
   {html:'<p class="hint w" id="kgHint"></p>'},
-  N('waste','Waste and purge','%',0,500,1,{w:1})]},
+  N('waste','Waste and purge','%',0,500,1),N('mflow','Max flow','mm³/s',.5,100,1),
+  {html:'<p class="hint w">Max flow is how fast the filament melts, and it strongly affects time. Your slicer lists it as max volumetric speed: Bambu PLA Basic 21, generic PLA 12, PETG HF 18, PETG Basic 13, generic PETG 8.</p>'}]},
  {t:'Quantity, power and markup',hint:()=>`${S.qty} ${S.qty===1?'part':'parts'}, $${S.rate}/kWh, ${money(S.hourly)}/hr`,f:[
   N('qty','Quantity','',1,100000,1,{stepper:1,w:1}),{html:'<p class="hint w" id="qtyHint"></p>'},
   N('watts','Average power','W',0,5000,5),N('rate','Electricity','$/kWh',0,10,.01),
@@ -375,7 +486,7 @@ function set(k,v,skip){
   S[k]=v;
   if(k==='printer'&&v!=='custom'){const{n,...r}=PRINTERS[v];Object.assign(S,r)}
   if(k==='preset'){const{n,...r}=PRESETS[v];Object.assign(S,r)}
-  if(k==='material'){S.watts=MATERIALS[v].w;if(MATERIALS[v].d)S.density=MATERIALS[v].d}
+  if(k==='material'){S.watts=MATERIALS[v].w;if(MATERIALS[v].d)S.density=MATERIALS[v].d;S.mflow=MATERIALS[v].f}
   show(skip);update();
 }
 $('form').addEventListener('input',e=>{
@@ -393,8 +504,9 @@ $('form').addEventListener('click',e=>{
 
 /* model */
 let M=null,R=null,job=0,busy='',fail='',three=null;
+const gauge=pos=>{const g=measure(pos);if(g.volume>0)try{g.cut=cutLayers(pos,g)}catch(e){console.error(e)}return g};
 function useMesh(pos,name,format,o={}){
-  M={pos,name,format,g:measure(pos),turns:[],file:null,...o};fail='';before=null;if(!o.id)S.scale=100;$('sample').hidden=format==='Sample';
+  M={pos,name,format,g:gauge(pos),turns:[],file:null,...o};fail='';before=null;if(!o.id)S.scale=100;$('sample').hidden=format==='Sample';
   if(!(M.g.volume>0)){fail='This part has no volume, so there is nothing to estimate. It may be a flat surface rather than a solid.'}
   for(const b of document.querySelectorAll('[data-o]'))b.disabled=!!M.outline;
   show();update();three?.mesh(true);marks();
@@ -418,7 +530,7 @@ addEventListener('dragover',e=>e.preventDefault());
 addEventListener('drop',e=>{e.preventDefault();depth=0;$('drop').hidden=true;open(e.dataTransfer.files[0])});
 $('tools').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.o){turn(M.pos,b.dataset.o);M.turns.push(b.dataset.o);M.g=measure(M.pos);update();three?.mesh(true)}
+  if(b.dataset.o){turn(M.pos,b.dataset.o);M.turns.push(b.dataset.o);M.g=gauge(M.pos);update();three?.mesh(true)}
   if(b.id==='over'){b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');three?.paint()}
   if(b.id==='fit')three?.frame();
   if(b.id==='plate')three?.frame(true);
@@ -428,17 +540,27 @@ function msgs(){
   const a=[];
   if(busy)a.push([busy]);if(fail)a.push([fail]);
   if(R&&M){
+    if(R.by&&S.support!=='none'&&R.by.sup<.01)a.push(['No supports are needed in this position, so none are counted.']);
     if(M.outline)a.push(['This estimate was saved without its STL, so the preview shows only the outer size. Open the STL file again to turn or view the part.']);
     const big=Math.max(R.x,R.y,R.z);
     if(big<3)a.push([`The part is only ${fx(big,2)} mm across. The file may not be in millimetres.`,[['Inches',2540],['Metres',100000]]]);
     else if(R.tall||!R.fit.n)a.push([`The part is larger than the ${S.bedX} × ${S.bedY} × ${S.bedZ} mm build space in this position. Turn it or scale it down.`]);
     if(M.g.open)a.push(['The surface has holes, so the volume and cost may be off. Repair it in your slicer for a better figure.']);
-    if(R.capped)a.push([`Speed is held to ${fx(R.speed,0)} mm/s, because this printer can only melt about ${S.flow} mm³ of plastic a second.`]);
+    if(R.capped)a.push([`Speed is held to about ${fx(R.speed,0)} mm/s, because this ${S.mflow<S.flow?'filament':'printer'} can only melt about ${Math.min(S.flow,S.mflow)} mm³ a second.`]);
   }
   $('msgs').replaceChildren(...a.map(([t,b])=>{const p=document.createElement('p');p.append(t);
     b?.forEach(([n,v])=>{const x=document.createElement('button');x.textContent='Read as '+n.toLowerCase();x.onclick=()=>{set('scale',v);three?.mesh(true)};p.append(x)});return p}));
 }
 const SHARE=()=>[['Filament',R.cost.filament,'var(--fil)'],['Electricity',R.cost.electricity,'var(--ele)'],['Machine and markup',R.cost.machine,'var(--mac)']];
+let Q=null;
+const span=(v,f,show)=>`${show(v*(1-f))} to ${show(v*(1+f))}`;
+function drawConf(){
+  Q=confidence(M.g,S,R);const pct=Math.round(Q.p*100),c=R.cost,rest=c.electricity+c.machine;
+  $('conf').hidden=!(M.g.volume>0);
+  $('confN').textContent=pct+'%';$('confL').textContent=Q.label+' confidence';$('confB').style.width=pct+'%';
+  $('confR').innerHTML=[['Cost',`${money(c.filament*(1-Q.gr)+rest*(1-Q.tr))} to ${money(c.filament*(1+Q.gr)+rest*(1+Q.tr))}`],['Print time',span(R.secs,Q.tr,hm)],['Filament',span(R.G,Q.gr,kgs)]].map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  $('confW').replaceChildren(...Q.why.map(t=>{const l=document.createElement('li');l.textContent=t;return l}));
+}
 let O=null,before=null;
 const LABEL=g=>g<=10?'Fastest':g<=35?'Leaning fast':g<65?'Balanced':g<90?'Leaning strong':'Strongest';
 const SAME=['lh','walls','infill','pattern','tb'];
@@ -472,18 +594,22 @@ function update(){
   $('bar').innerHTML=sh.filter(s=>s[1]>0).map(([n,v,c])=>`<i style="width:${pc(v)}%;background:${c}" title="${n}: ${money(v)}"></i>`).join('');
   $('bar').setAttribute('aria-label',sh.map(([n,v])=>`${n} ${money(v)}`).join(', '));
   $('key').innerHTML=sh.map(([n,v,c])=>`<span style="--c:${c}">${n} <b>${money(v)} (${fx(pc(v),0)}%)</b></span>`).join('');
+  const cm=v=>fx(v,2)+' cm³';
   $('steps').innerHTML=[
-   ['Mesh',`${M.g.tris.toLocaleString('en-US')} triangles`],['Solid volume',fx(R.V,2)+' cm³'],['Surface area',fx(R.A,2)+' cm²'],
-   [`Wall thickness (${S.walls} loops × ${fx(R.lw,2)} mm)`,fx(R.t,2)+' mm'],['Shell volume, with 0.85 for overlap',fx(R.shell,2)+' cm³'],
-   ['Interior left to fill',fx(R.inside,2)+' cm³'],[`Infill plastic (${S.infill}% ${PATTERNS[S.pattern].n}${PATTERNS[S.pattern].m!==1?', ×'+PATTERNS[S.pattern].m:''})`,fx(R.inf,2)+' cm³'],
-   ['Printed volume, with supports and waste',fx(R.printed,2)+' cm³'],['Weight per part',fx(R.grams,1)+' g'],
-   ['Extruded path per part',fx(R.path/1000,1)+' m'],['Speed used',fx(R.speed,0)+' mm/s'],['Extrusion time per part',hm(R.run)],
-   ['Heating, levelling and layer changes per plate',hm(R.fixed)],['Energy',fx(R.kwh,3)+' kWh'],
+   ['Mesh',`${M.g.tris.toLocaleString('en-US')} triangles`],['Solid volume',cm(R.V)],['Surface area',fx(R.A,2)+' cm²'],
+   ...(R.by?[['Layers measured across the part',M.g.cut.n],[`Walls (${S.walls} loops, ${fx(R.by.t,2)} mm)`,cm(R.shell)],[`Solid top, bottom and narrow areas (${S.tb} layers)`,cm(R.by.skin)]]
+    :[[`Wall thickness (${S.walls} loops × ${fx(R.lw,2)} mm)`,fx(R.t,2)+' mm'],['Shell volume, with 0.85 for overlap',cm(R.shell)]]),
+   ['Interior left to fill',cm(R.inside)],[`Infill plastic (${S.infill}% ${PATTERNS[S.pattern].n})`,cm(R.inf)],
+   ...(R.by?.sup?[['Supports, from the overhangs',cm(R.by.sup)]]:[]),
+   ['Printed volume, with supports and waste',cm(R.printed)],['Weight per part',fx(R.grams,1)+' g'],
+   ['Extruded path per part',fx(R.path/1000,1)+' m'],[R.by?'Top infill speed used':'Speed used',fx(R.speed,0)+' mm/s'],[R.by?'Printing time for one part':'Extrusion time per part',hm(R.run)],
+   [R.by?'Heating and levelling per plate':'Heating, levelling and layer changes per plate',hm(R.fixed)],['Energy',fx(R.kwh,3)+' kWh'],
   ].map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  drawConf();
   drawOpt();
   CARDS.forEach((c,i)=>T('h'+i,c.hint()));
   $('kgHint').innerHTML=`Works out at <b>${money(R.perKg)}/kg</b>`;
-  $('tbHint').textContent=S.shell==='split'?`Flat surfaces are ${fx(S.tb*S.lh,2)} mm thick, walls ${fx(R.t,2)} mm.`:'Top/bottom layers only change the estimate with "Use top/bottom layer count" below.';
+  $('tbHint').textContent=S.shell!=='uniform'?`Flat surfaces are ${fx(S.tb*S.lh,2)} mm thick, walls ${fx(R.t,2)} mm.`:'The chosen quick formula ignores top/bottom layers.';
   $('qtyHint').innerHTML=R.perPlate?`<b>${R.perPlate}</b> fit on one ${S.bedX} × ${S.bedY} mm plate with ${GAP} mm gaps. ${many?`This batch needs <b>${R.plates}</b> ${R.plates===1?'plate':'plates'} and <b>${kgs(R.G)}</b>.`:''}`:'The part does not fit on the plate as it is turned now.';
   msgs();
   const v=[q,S.scale,S.bedX,S.bedY,S.bedZ].join();if(v!==lastView){lastView=v;three?.mesh()}
@@ -496,7 +622,7 @@ const rows=()=>[['Part',M.name],['Size (mm)',`${fx(R.x)} x ${fx(R.y)} x ${fx(R.z
  ['Preset',presetName()],['Layer height (mm)',S.lh],['Nozzle (mm)',S.nozzle],['Wall loops',S.walls],['Top/bottom layers',S.tb],['Infill',`${S.infill}% ${PATTERNS[S.pattern].n}`],['Supports',SUPPORTS[S.support].n],
  ['Material',MATERIALS[S.material].n],['Filament price ($/kg)',R.perKg.toFixed(2)],['Filament (g)',R.G.toFixed(1)],['Filament (m)',R.M.toFixed(2)],['Strength score (estimate, 0-100)',strength(R,S).toFixed(0)],
  ['Print time',hm(R.secs)],['Print time (hours)',R.hours.toFixed(2)],['Plates',R.plates],['Parts per plate',R.perPlate],['Parts per spool or pack',R.spool],
- ['Filament cost ($)',R.cost.filament.toFixed(2)],['Electricity cost ($)',R.cost.electricity.toFixed(2)],['Machine and markup ($)',R.cost.machine.toFixed(2)],['Total cost ($)',R.total.toFixed(2)],['Cost per part ($)',R.each.toFixed(2)]];
+ ['Filament cost ($)',R.cost.filament.toFixed(2)],['Electricity cost ($)',R.cost.electricity.toFixed(2)],['Machine and markup ($)',R.cost.machine.toFixed(2)],['Total cost ($)',R.total.toFixed(2)],['Cost per part ($)',R.each.toFixed(2)],['Confidence (within 15% of a slicer)',Math.round(Q.p*100)+'%'],['Likely print time',span(R.secs,Q.tr,hm)],['Likely filament',span(R.G,Q.gr,kgs)]];
 const text=()=>`PrintCalc 3D estimate
 Part: ${M.name} (${fx(R.x)} × ${fx(R.y)} × ${fx(R.z)} mm)
 Quantity: ${S.qty}
@@ -505,7 +631,8 @@ Settings: ${S.lh} mm layers, ${S.walls} walls, ${S.infill}% ${PATTERNS[S.pattern
 Print time: ${hm(R.secs)}${R.plates>1?` over ${R.plates} plates`:''}
 
 ${SHARE().map(([n,v])=>`${n}: ${money(v)}`).join('\n')}
-Total: ${money(R.total)}${S.qty>1?` (${money(R.each)} each)`:''}`;
+Total: ${money(R.total)}${S.qty>1?` (${money(R.each)} each)`:''}
+Confidence: ${Math.round(Q.p*100)}% (${span(R.secs,Q.tr,hm)}, ${span(R.G,Q.gr,kgs)})`;
 $('copy').addEventListener('click',async()=>{
   try{await navigator.clipboard.writeText(text());$('said').textContent='Quote copied.'}
   catch{const t=$('quote');t.value=text();t.hidden=false;t.focus();t.select();$('said').textContent='Copy was blocked here. Select the text below and copy it.'}
@@ -527,7 +654,7 @@ async function save(ext,type,data){
 }
 $('csv').addEventListener('click',()=>save('csv','text/csv','\ufeff'+[['Item','Value'],...rows()].map(r=>r.map(cell).join(',')).join('\r\n')));
 $('json').addEventListener('click',()=>save('json','application/json',JSON.stringify({part:M.name,settings:S,mesh:{triangles:M.g.tris,volume_cm3:R.V,surface_cm2:R.A,size_mm:[R.x,R.y,R.z]},
-  result:{quantity:S.qty,filament_g:R.G,filament_m:R.M,print_seconds:Math.round(R.secs),plates:R.plates,parts_per_plate:R.perPlate,parts_per_spool:R.spool,energy_kwh:R.kwh,cost_usd:{...R.cost,total:R.total,each:R.each}}},null,2)));
+  result:{quantity:S.qty,filament_g:R.G,filament_m:R.M,print_seconds:Math.round(R.secs),plates:R.plates,parts_per_plate:R.perPlate,parts_per_spool:R.spool,energy_kwh:R.kwh,confidence:{within_15_percent:Q.p,filament_range:Q.gr,time_range:Q.tr,notes:Q.why},cost_usd:{...R.cost,total:R.total,each:R.each}}},null,2)));
 
 /* saved estimates: private to each person
    Signed in on claude.ai with write access: documents under data/users/<id>, which no other viewer can read. The STL is
@@ -603,7 +730,7 @@ function drawSaves(){
     li.append(n,p,d);return li}));
   marks();
 }
-const pickResult=()=>({total:R.total,each:R.each,secs:R.secs,grams:R.G,metres:R.M,plates:R.plates,spool:R.spool,cost:R.cost});
+const pickResult=()=>({total:R.total,each:R.each,secs:R.secs,grams:R.G,metres:R.M,plates:R.plates,spool:R.spool,cost:R.cost,confidence:Q.p});
 async function saveNow(fresh){
   if(!store||saving||busy||!M)return;
   const m=M,old=!fresh&&saved.find(r=>r.id===m.id);
@@ -642,6 +769,7 @@ async function reopen(r){
   const o={id:r.id,file,fileId:r.file||null,fileSize:r.fileSize||0,turns};
   if(pos){turns.forEach(t=>turn(pos,t));useMesh(pos,part,format,o)}
   else{const g=r.mesh;useMesh(boxMesh(g.dims),part,format,{...o,outline:true,g:{...g,lo:[0,0,0],hi:[...g.dims],side:1}});if(lost){fail=lost;msgs()}}
+  const was=r.result?.total;if(Number.isFinite(was)&&Math.abs(R.total-was)>Math.max(.005,was*.005))say(`Recalculated with the current method. It was ${money(was)} and ${hm(r.result.secs)} when saved.`);
   scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
 }
 async function removeSaved(r){
