@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>PrintCalc 3D</title>
-<meta name="claude:search" content="A 3D print cost and time calculator. Drop in an STL file to see it on a virtual build plate, set the printer, slicer, filament and electricity details, and read the filament weight, print time and total cost live. Dark workshop-style page with a 3D viewer and monospace figures. Also known as an STL print estimator or filament cost calculator.">
+<meta name="claude:search" content="A 3D print cost and time calculator. Drop in an STL file to see it on a virtual build plate, set the printer, slicer, filament and electricity details, and read the filament weight, print time and total cost live. An optimizer suggests settings for a chosen balance of strength and speed. Estimates can be saved with their settings and STL and opened again later. Dark workshop-style page with a 3D viewer and monospace figures. Also known as an STL print estimator or filament cost calculator.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <style>
@@ -80,6 +80,25 @@ td{padding:7px 0;border-top:1px solid var(--line);vertical-align:top}
 td:last-child{text-align:right;white-space:nowrap;padding-left:12px}
 .how{padding:0 20px 20px}
 .how p{color:var(--dim);font-size:15px;max-width:70ch;margin-top:12px}
+#saves{list-style:none;margin:12px 0 0;padding:0}
+#saves li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+#saves li.now input{color:var(--hot)}
+#saves input{width:100%;font:600 16px Archivo,system-ui,sans-serif;color:var(--ink);background:none;border:1px solid transparent;border-radius:6px;height:40px;padding:0 8px;margin-left:-9px;text-overflow:ellipsis}
+#saves input:hover,#saves input:focus{border-color:var(--edge);background:var(--field)}
+#saves p{font:13px/1.5 var(--mono);color:var(--dim)}
+#saves div{display:flex;flex-wrap:wrap;gap:8px;grid-row:1/3;grid-column:2}
+#saves .sure{background:#b3261e;border-color:#b3261e}
+button:disabled{opacity:.45;cursor:default}
+.main{border-color:var(--hot);color:var(--hot)}
+#opt{display:grid;gap:10px}
+.ends{display:flex;justify-content:space-between;font-size:15px;margin-top:4px}
+.tick{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.tick input{width:20px;height:20px;margin:0;accent-color:var(--hot)}
+#goal{margin:0}
+#cmp th{font-weight:500;font-size:14px;color:var(--dim);text-align:right;padding:0 0 6px 12px}
+#cmp td+td{font:500 15px var(--mono);text-align:right;white-space:nowrap;padding-left:12px}
+#cmp td:last-child{color:var(--hot)}
+.row{display:flex;gap:8px}
 #dock{display:none}
 #drop{position:fixed;inset:12px;border:3px dashed var(--hot);border-radius:12px;background:#131316e6;display:grid;place-items:center;font-size:28px;font-weight:600;z-index:9;pointer-events:none}
 @media(max-width:980px){
@@ -89,6 +108,7 @@ main{grid-template-columns:minmax(0,1fr)}#stage{border-right:0}
 #dock b{color:var(--hot);font-weight:600}
 }
 @media(max-width:640px){
+#saves li{grid-template-columns:minmax(0,1fr)}#saves div{grid-row:auto;grid-column:1;margin-top:4px}
 #sum{grid-template-columns:1fr 1fr}#sum>div{border-top:1px solid var(--line);padding:14px 10px 14px 16px}
 #sum>div:first-child{grid-column:1/-1;border:0}#sum>div:nth-child(2){border-left:0}#sum>div:last-child{grid-column:1/-1;border-left:0}
 #sum div:first-child dd{font-size:44px}
@@ -126,9 +146,25 @@ header,section{padding-inline:16px}.grid,.how,summary,#tools,#msgs{padding-inlin
     <h2>Where the money goes</h2>
     <div id="bar" role="img"></div><div id="key"></div>
   </section>
+  <section id="opt">
+    <h2>Print optimizer</h2>
+    <p class="hint">Finds the quickest settings that reach the strength you pick for this part.</p>
+    <label class="ends" for="goal"><span>Faster</span><b id="goalT"></b><span>Stronger</span></label>
+    <input type="range" id="goal" min="0" max="100" step="5" aria-label="Balance between speed and strength">
+    <label class="tick"><input type="checkbox" id="keepLayer">Keep my layer height</label>
+    <table id="cmp"></table>
+    <p id="pick"></p>
+    <div class="row"><button id="apply" class="main">Use these settings</button><button id="undo" hidden>Undo</button></div>
+    <p class="hint">The strength score is an estimate for comparing settings on the same part. It is not a load rating, and it leaves out material and print direction. Test any part that must hold weight.</p>
+  </section>
   <section id="out">
+    <button id="save" class="main">Save estimate</button><button id="saveNew" hidden>Save as new</button>
     <button id="copy">Copy quote</button><button id="csv">Download CSV</button><button id="json">Download JSON</button>
     <span id="said" role="status"></span><textarea id="quote" aria-label="Quote text" readonly hidden></textarea>
+  </section>
+  <section>
+    <h2>Saved estimates</h2><p class="hint" id="saveNote" role="status">Connecting to your saved estimates…</p>
+    <ul id="saves"></ul>
   </section>
   <details><summary><h2>How this was calculated</h2><small>Shell, infill, path length and time, step by step</small></summary>
     <div class="how"><table id="steps"></table>
@@ -160,7 +196,7 @@ const MATERIALS={
  tpu:{n:'TPU 95A',d:1.21,w:100,s:.45},custom:{n:'Custom',w:100,s:1}};
 const DEFAULTS={printer:'a1',factor:1,flow:21,bedX:256,bedY:256,bedZ:256,startup:6,
  preset:'std',lh:.2,nozzle:.4,walls:2,tb:3,speed:120,infill:15,pattern:'grid',support:'none',shell:'uniform',
- material:'pla',density:1.24,price:35,kg:4,waste:5,watts:100,rate:.16,hourly:0,qty:1,scale:100};
+ material:'pla',density:1.24,price:35,kg:4,waste:5,watts:100,rate:.16,hourly:0,qty:1,scale:100,goal:50,keepLayer:false};
 const GAP=5;
 
 function parseSTL(buf){
@@ -239,6 +275,33 @@ function estimate(g,s){
   return {V,A,x,y,z,lw,t,shell,inside,inf,printed,grams,metres,path,speed,capped:want>cap*1.001,run,layers,fit,tall,perPlate,plates,fixed,secs,hours,
     perKg,G,M:metres*s.qty,kwh,cost,total,each:total/s.qty,spool:grams>0?Math.floor(s.kg*1000/grams+1e-9):0};
 }
+// Rough strength index, 0 to 100, where 100 is a solid part in fine layers. A guide for comparing settings, not a measured load.
+// Based on bending: plastic near the surface does most of the work, so an inner core holding a share v of the volume
+// carries only about v² of the load. Infill counts by density^1.5, as foams do. Thick layers for the nozzle bond less well.
+const GRIP={grid:.9,gyroid:1.05,rect:.85,cubic:1,lightning:.2};
+function strength(e,s){
+  if(!(e.V>0))return 0;
+  const core=(e.inside/e.V)**2,fill=Math.min(1,GRIP[s.pattern]*(s.infill/100)**1.5),bond=Math.min(1,Math.max(.4,1-.6*(s.lh/s.nozzle-.3)));
+  return 100*bond*(1-core+core*fill);
+}
+// Average speed the four presets imply for a layer height and wall count.
+function presetSpeed(lh,walls){
+  const p=[[.12,80],[.2,120],[.28,140]];let v;
+  if(lh<=.12)v=80;else if(lh>=.28)v=140;else{const i=lh<=.2?0:1,[a,b]=[p[i],p[i+1]];v=a[1]+(b[1]-a[1])*(lh-a[0])/(b[0]-a[0])}
+  return v-(lh<=.12?0:5*Math.max(0,Math.min(walls,6)-2));
+}
+// The quickest settings that reach the strength asked for. s.goal: 0 fastest, 100 strongest.
+function optimize(g,s){
+  const tune=s.speed/presetSpeed(s.lh,s.walls),all=[];
+  const heights=s.keepLayer?[s.lh]:[.3,.4,.5,.6,.7].map(f=>+(f*s.nozzle).toFixed(2));
+  for(const lh of heights)for(let walls=2;walls<=6;walls++)for(const infill of[10,15,20,25,30,40,50])for(const pattern of['grid','cubic','gyroid']){
+    const c={lh,walls,infill,pattern,tb:Math.min(5,walls+1),speed:Math.min(1000,Math.max(1,Math.round(tune*presetSpeed(lh,walls))))};
+    const n={...s,...c},e=estimate(g,n);all.push({c,e,score:strength(e,n)});
+  }
+  const lo=Math.min(...all.map(a=>a.score)),hi=Math.max(...all.map(a=>a.score)),need=lo+(hi-lo)*s.goal/100;
+  const ok=all.filter(a=>a.score>=need-1e-6).sort((a,b)=>a.e.secs-b.e.secs||a.e.total-b.e.total);
+  return{...ok[0],lo,hi};
+}
 // Sample: a spur gear with a raised hub and a bore, as one closed surface.
 function sampleGear(){
   const T=18,N=T*12,rings=[[4,0],[4,20],[11,20],[12,19],[12,10],['t',10],['t',0]],p=[];
@@ -269,7 +332,7 @@ S.scale=1e2;S.qty=1; // these belong to the part, not to the saved printer setup
 const N=(id,l,u,min,max,step,o={})=>({id,l,u,min,max,step,...o}),C=(id,l,t,o={})=>({id,l,opts:Object.entries(t).map(([k,v])=>[k,v.n]),w:1,...o});
 const isCustom=()=>S.printer==='custom';
 const CARDS=[
- {t:'Printer and slicer',open:1,hint:()=>`${PRESETS[S.preset].n}, ${S.walls} walls, ${S.infill}% infill`,f:[
+ {t:'Printer and slicer',open:1,hint:()=>`${presetName()}, ${S.walls} walls, ${S.infill}% infill`,f:[
   C('printer','Printer',PRINTERS),
   N('bedX','Bed width','mm',10,2000,1,{show:isCustom}),N('bedY','Bed depth','mm',10,2000,1,{show:isCustom}),
   N('bedZ','Max height','mm',10,2000,1,{show:isCustom}),N('factor','Speed vs. A1','×',.05,5,.05,{show:isCustom}),
@@ -307,6 +370,7 @@ function show(skip){
   }
 }
 function set(k,v,skip){
+  if(k in PRESETS.std||k==='preset'||k==='infill'||k==='pattern')before=null;
   S[k]=v;
   if(k==='printer'&&v!=='custom'){const{n,...r}=PRINTERS[v];Object.assign(S,r)}
   if(k==='preset'){const{n,...r}=PRESETS[v];Object.assign(S,r)}
@@ -323,25 +387,26 @@ $('form').addEventListener('focusout',()=>show());
 $('form').addEventListener('click',e=>{
   const b=e.target.closest('[data-s]');
   if(b){const f=FIELDS.find(f=>f.id===b.dataset.s);set(f.id,Math.min(f.max,Math.max(f.min,S[f.id]+ +b.dataset.d)))}
-  if(e.target.id==='reset'){Object.assign(S,DEFAULTS);show();update()}
+  if(e.target.id==='reset'){before=null;Object.assign(S,DEFAULTS);show();update()}
 });
 
 /* model */
-let M=null,R=null,busy='',fail='',three=null;
-function useMesh(pos,name,format){
-  M={pos,name,format,g:measure(pos)};fail='';S.scale=100;$('sample').hidden=format==='Sample';
+let M=null,R=null,job=0,busy='',fail='',three=null;
+function useMesh(pos,name,format,o={}){
+  M={pos,name,format,g:measure(pos),turns:[],file:null,...o};fail='';before=null;if(!o.id)S.scale=100;$('sample').hidden=format==='Sample';
   if(!(M.g.volume>0)){fail='This part has no volume, so there is nothing to estimate. It may be a flat surface rather than a solid.'}
-  show();update();three?.mesh(true);
+  for(const b of document.querySelectorAll('[data-o]'))b.disabled=!!M.outline;
+  show();update();three?.mesh(true);marks();
 }
-const loadSample=()=>useMesh(sampleGear(),'Sample gear','Sample');
+const loadSample=()=>++job&&(busy='',true)&&useMesh(sampleGear(),'Sample gear','Sample');
 async function open(file){
   if(!file)return;
-  busy='Reading '+file.name+'…';fail='';msgs();
+  const mine=++job;busy='Reading '+file.name+'…';fail='';msgs();
   await new Promise(r=>setTimeout(r,30));
   try{
     if(file.size>6e8)throw Error('This file is over 600 MB, which is too large to open in a browser. Export it with fewer triangles.');
-    const r=parseSTL(await file.arrayBuffer());busy='';useMesh(r.pos,file.name,r.format);
-  }catch(e){busy='';fail=(e instanceof RangeError?'This file needs more memory than the browser has. Export it with fewer triangles.':e.message)+' The previous part is still shown.';msgs()}
+    const buf=await file.arrayBuffer(),r=parseSTL(buf);if(mine!==job)return;busy='';useMesh(r.pos,file.name,r.format,{file:new Blob([buf])});
+  }catch(e){if(mine!==job)return;busy='';fail=(e instanceof RangeError?'This file needs more memory than the browser has. Export it with fewer triangles.':e.message)+' The previous part is still shown.';msgs()}
 }
 $('file').addEventListener('change',e=>{open(e.target.files[0]);e.target.value=''});
 $('sample').addEventListener('click',loadSample);
@@ -352,7 +417,7 @@ addEventListener('dragover',e=>e.preventDefault());
 addEventListener('drop',e=>{e.preventDefault();depth=0;$('drop').hidden=true;open(e.dataTransfer.files[0])});
 $('tools').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.o){turn(M.pos,b.dataset.o);M.g=measure(M.pos);update();three?.mesh(true)}
+  if(b.dataset.o){turn(M.pos,b.dataset.o);M.turns.push(b.dataset.o);M.g=measure(M.pos);update();three?.mesh(true)}
   if(b.id==='over'){b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');three?.paint()}
   if(b.id==='fit')three?.frame();
   if(b.id==='plate')three?.frame(true);
@@ -362,6 +427,7 @@ function msgs(){
   const a=[];
   if(busy)a.push([busy]);if(fail)a.push([fail]);
   if(R&&M){
+    if(M.outline)a.push(['This estimate was saved without its STL, so the preview shows only the outer size. Open the STL file again to turn or view the part.']);
     const big=Math.max(R.x,R.y,R.z);
     if(big<3)a.push([`The part is only ${fx(big,2)} mm across. The file may not be in millimetres.`,[['Inches',2540],['Metres',100000]]]);
     else if(R.tall||!R.fit.n)a.push([`The part is larger than the ${S.bedX} × ${S.bedY} × ${S.bedZ} mm build space in this position. Turn it or scale it down.`]);
@@ -372,6 +438,25 @@ function msgs(){
     b?.forEach(([n,v])=>{const x=document.createElement('button');x.textContent='Read as '+n.toLowerCase();x.onclick=()=>{set('scale',v);three?.mesh(true)};p.append(x)});return p}));
 }
 const SHARE=()=>[['Filament',R.cost.filament,'var(--fil)'],['Electricity',R.cost.electricity,'var(--ele)'],['Machine and markup',R.cost.machine,'var(--mac)']];
+let O=null,before=null;
+const LABEL=g=>g<=10?'Fastest':g<=35?'Leaning fast':g<65?'Balanced':g<90?'Leaning strong':'Strongest';
+const SAME=['lh','walls','infill','pattern','tb'];
+function drawOpt(){
+  $('opt').hidden=!(M.g.volume>0);if($('opt').hidden)return;
+  O=optimize(M.g,S);
+  const now=strength(R,S),same=SAME.every(k=>S[k]===O.c[k]),e=O.e,c=O.c;
+  $('goal').value=S.goal;$('goalT').textContent=LABEL(S.goal);$('goal').setAttribute('aria-valuetext',LABEL(S.goal));$('keepLayer').checked=S.keepLayer;
+  $('cmp').innerHTML='<tr><th></th><th>Now</th><th>Suggested</th></tr>'+[['Strength score',fx(now,0),fx(O.score,0)],['Print time',hm(R.secs),hm(e.secs)],['Cost',money(R.total),money(e.total)],['Filament',kgs(R.G),kgs(e.G)]]
+    .map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('');
+  $('pick').textContent=`${c.lh} mm layers, ${c.walls} walls, ${c.tb} top/bottom layers, ${c.infill}% ${PATTERNS[c.pattern].n.toLowerCase()} infill, ${c.speed} mm/s.`
+    +(O.hi-O.lo<5?' This part is thin enough to print almost solid, so settings barely change its strength.':'');
+  $('apply').disabled=same;$('apply').textContent=same?'Already in use':'Use these settings';$('undo').hidden=!before;
+}
+$('goal').addEventListener('input',e=>{S.goal=e.target.valueAsNumber;update()});
+$('keepLayer').addEventListener('change',e=>{S.keepLayer=e.target.checked;update()});
+$('apply').addEventListener('click',()=>{const old=Object.fromEntries([...SAME,'speed'].map(k=>[k,S[k]]));Object.assign(S,O.c);show();update();before=old;drawOpt()});
+$('undo').addEventListener('click',()=>{Object.assign(S,before);before=null;show();update()});
+const presetName=()=>{const{n,...v}=PRESETS[S.preset];return n+(Object.keys(v).every(k=>v[k]===S[k])?'':', edited')};
 let lastView='';
 function update(){
   if(!M)return;
@@ -394,6 +479,7 @@ function update(){
    ['Extruded path per part',fx(R.path/1000,1)+' m'],['Speed used',fx(R.speed,0)+' mm/s'],['Extrusion time per part',hm(R.run)],
    ['Heating, levelling and layer changes per plate',hm(R.fixed)],['Energy',fx(R.kwh,3)+' kWh'],
   ].map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  drawOpt();
   CARDS.forEach((c,i)=>T('h'+i,c.hint()));
   $('kgHint').innerHTML=`Works out at <b>${money(R.perKg)}/kg</b>`;
   $('tbHint').textContent=S.shell==='split'?`Flat surfaces are ${fx(S.tb*S.lh,2)} mm thick, walls ${fx(R.t,2)} mm.`:'Top/bottom layers only change the estimate with "Use top/bottom layer count" below.';
@@ -406,8 +492,8 @@ function update(){
 
 /* quote */
 const rows=()=>[['Part',M.name],['Size (mm)',`${fx(R.x)} x ${fx(R.y)} x ${fx(R.z)}`],['Quantity',S.qty],['Printer',PRINTERS[S.printer].n],
- ['Preset',PRESETS[S.preset].n],['Layer height (mm)',S.lh],['Nozzle (mm)',S.nozzle],['Wall loops',S.walls],['Top/bottom layers',S.tb],['Infill',`${S.infill}% ${PATTERNS[S.pattern].n}`],['Supports',SUPPORTS[S.support].n],
- ['Material',MATERIALS[S.material].n],['Filament price ($/kg)',R.perKg.toFixed(2)],['Filament (g)',R.G.toFixed(1)],['Filament (m)',R.M.toFixed(2)],
+ ['Preset',presetName()],['Layer height (mm)',S.lh],['Nozzle (mm)',S.nozzle],['Wall loops',S.walls],['Top/bottom layers',S.tb],['Infill',`${S.infill}% ${PATTERNS[S.pattern].n}`],['Supports',SUPPORTS[S.support].n],
+ ['Material',MATERIALS[S.material].n],['Filament price ($/kg)',R.perKg.toFixed(2)],['Filament (g)',R.G.toFixed(1)],['Filament (m)',R.M.toFixed(2)],['Strength score (estimate, 0-100)',strength(R,S).toFixed(0)],
  ['Print time',hm(R.secs)],['Print time (hours)',R.hours.toFixed(2)],['Plates',R.plates],['Parts per plate',R.perPlate],['Parts per spool or pack',R.spool],
  ['Filament cost ($)',R.cost.filament.toFixed(2)],['Electricity cost ($)',R.cost.electricity.toFixed(2)],['Machine and markup ($)',R.cost.machine.toFixed(2)],['Total cost ($)',R.total.toFixed(2)],['Cost per part ($)',R.each.toFixed(2)]];
 const text=()=>`PrintCalc 3D estimate
@@ -426,18 +512,166 @@ $('copy').addEventListener('click',async()=>{
 const cell=v=>{v=String(v);if(/^[=+\-@\t]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
 const hosted=!!window.claude?.use;let dl=null;
 if(hosted){for(const i of['csv','json'])$(i).hidden=true;
-  window.claude.use('downloads').then(d=>{if(d){dl=d;$('csv').hidden=$('json').hidden=false}}).catch(()=>{})}
+  window.claude.use('downloads').then(d=>{if(d){dl=d;$('csv').hidden=$('json').hidden=false;drawSaves()}}).catch(()=>{})}
+async function give(filename,blob){
+  if(dl)return dl.save({filename,data:blob});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3);
+}
 async function save(ext,type,data){
   const filename=M.name.replace(/\.stl$/i,'').replace(/[^\w.-]+/g,'-')+'-quote.'+ext;
   try{
-    if(dl)await dl.save({filename,data:new Blob([data],{type})});
-    else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3)}
+    await give(filename,new Blob([data],{type}));
     $('said').textContent=filename+' is ready.';
   }catch(e){$('said').textContent=e?.code==='host_unavailable'?'This app cannot save files. Open the page in a browser to download, or use Copy quote.':e?.code==='declined'?'Download cancelled.':'The file was not saved. Copy quote still works.'}
 }
 $('csv').addEventListener('click',()=>save('csv','text/csv','\ufeff'+[['Item','Value'],...rows()].map(r=>r.map(cell).join(',')).join('\r\n')));
 $('json').addEventListener('click',()=>save('json','application/json',JSON.stringify({part:M.name,settings:S,mesh:{triangles:M.g.tris,volume_cm3:R.V,surface_cm2:R.A,size_mm:[R.x,R.y,R.z]},
   result:{quantity:S.qty,filament_g:R.G,filament_m:R.M,print_seconds:Math.round(R.secs),plates:R.plates,parts_per_plate:R.perPlate,parts_per_spool:R.spool,energy_kwh:R.kwh,cost_usd:{...R.cost,total:R.total,each:R.each}}},null,2)));
+
+/* saved estimates
+   On claude.ai: one private document per estimate, plus the STL as a compressed upload.
+   Anywhere else (a copy opened from disk or another host): this browser's IndexedDB. */
+const LIMIT=32*1024*1024-1024,PACK_MAX=200*1024*1024;
+const b64=blob=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result.slice(f.result.indexOf(',')+1));f.onerror=()=>no(f.error);f.readAsDataURL(blob)});
+const pipe=(blob,t)=>new Response(blob.stream().pipeThrough(t));
+// STL is not an accepted upload type, so the bytes travel inside a JSON file.
+async function wrap(blob){
+  if(blob.size>PACK_MAX)return null;
+  const gz=typeof CompressionStream==='function',body=gz?await pipe(blob,new CompressionStream('gzip')).blob():blob;
+  if(body.size*4/3>LIMIT-200)return null;
+  return new Blob([`{"kind":"printcalc-stl","encoding":"${gz?'gzip+':''}base64","bytes":${blob.size},"data":"`,await b64(body),'"}'],{type:'application/json'});
+}
+async function unwrap(j){
+  const t=atob(j.data),u=new Uint8Array(t.length);for(let i=0;i<t.length;i++)u[i]=t.charCodeAt(i);
+  const b=new Blob([u]);return j.encoding.startsWith('gzip')?pipe(b,new DecompressionStream('gzip')).blob():b;
+}
+const again=async f=>{try{return await f()}catch(e){if(!/unavailable$/.test(e?.code||''))throw e;await new Promise(r=>setTimeout(r,600+Math.random()*900));return f()}};
+async function cloudStore(){
+  const[db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]),uid=await user?.id();
+  if(!db||!uid)return null;
+  const col=db.collection('data/users/'+uid),ready=window.claude.use('assets').catch(()=>null);
+  return{note:'Saved privately with this page, so you can open them on your phone or computer.',
+    watch(next,err){col.limit(1000).onSnapshot(q=>next(q.docs.map(d=>({id:d.id,...d.data()})),!q.metadata.fromCache),err)},
+    id:()=>col.doc().id,put:(id,d)=>again(()=>col.doc(id).set(d)),patch:(id,d)=>again(()=>col.doc(id).update(d)),del:id=>again(()=>col.doc(id).delete()),
+    async putFile(b){
+      const as=await ready;if(!as)throw{why:'files cannot be stored in this view'};
+      const w=await wrap(b);if(!w)throw{why:'it is too large to store'};
+      try{return(await again(()=>as.upload(w,{type:'application/json'}))).id}
+      catch(e){throw{why:e?.code==='too_large'?'it is too large to store':e?.code==='quota_or_state'?'the file storage is full':'the upload failed'}}
+    },
+    async getFile(id){const r=await fetch('/_blob/'+encodeURIComponent(id));if(!r.ok)throw Error('missing');return unwrap(await r.json())},
+    async delFile(id){await(await ready)?.delete(id)}};
+}
+function localStore(){
+  const open=new Promise((ok,no)=>{const q=indexedDB.open('printcalc',1);q.onupgradeneeded=()=>{q.result.createObjectStore('rows',{keyPath:'id'});q.result.createObjectStore('files')};q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+  const run=async(s,m,f)=>{const d=await open;return new Promise((ok,no)=>{const t=d.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>ok(q.result);t.onabort=t.onerror=()=>no(t.error||q.error)})};
+  const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);let tell=()=>{};
+  const all=()=>run('rows','readonly',o=>o.getAll()).then(r=>tell(r,true));
+  return{note:'Saved in this browser only. Clearing its site data removes them.',
+    watch(next,err){tell=next;all().catch(err)},id:uid,
+    put:(id,d)=>run('rows','readwrite',o=>o.put({...d,id})).then(all),
+    patch:async(id,d)=>{const x=await run('rows','readonly',o=>o.get(id));await run('rows','readwrite',o=>o.put({...x,...d}));await all()},
+    del:id=>run('rows','readwrite',o=>o.delete(id)).then(all),
+    async putFile(b){const id=uid();try{await run('files','readwrite',o=>o.put(b,id))}catch{throw{why:'this browser has no room for it'}}return id},
+    async getFile(id){const b=await run('files','readonly',o=>o.get(id));if(!b)throw Error('missing');return b},
+    delFile:id=>run('files','readwrite',o=>o.delete(id))};
+}
+let store=null,saved=[],sure='',saving=false,settled=false,held=false,baseNote='';
+const say=t=>$('said').textContent=t;
+const storeError=e=>e?.code==='quota_exceeded'?'Storage is full. Delete an older estimate and try again.':'Could not reach your saved estimates. Check your connection and try again.';
+function marks(){
+  const has=!!M?.id&&saved.some(r=>r.id===M.id);
+  $('save').textContent=saving?'Saving…':has?'Update saved estimate':'Save estimate';$('saveNew').hidden=!has;
+  $('save').disabled=$('saveNew').disabled=!store||saving||!!busy;
+  for(const li of $('saves').children)li.classList.toggle('now',li.dataset.id===M?.id);
+}
+function drawSaves(){
+  if($('saves').contains(document.activeElement)&&document.activeElement.tagName==='INPUT'){held=true;return}
+  held=false;
+  const num=v=>Number.isFinite(v)?v:0;
+  $('saveNote').textContent=saved.length?baseNote:'Nothing saved yet. '+baseNote;
+  $('saves').replaceChildren(...saved.map(r=>{
+    const li=document.createElement('li'),n=document.createElement('input'),p=document.createElement('p'),d=document.createElement('div'),x=r.result||{};
+    li.dataset.id=r.id;n.value=String(r.name||'Untitled');n.maxLength=120;n.id='nm-'+r.id;n.setAttribute('aria-label','Name of saved estimate');
+    const when=new Date(r.savedAt),q=num(r.settings?.qty)||1;
+    p.textContent=[money(num(x.total)),hm(num(x.secs)),kgs(num(x.grams)),q>1?q+' parts':'',isNaN(when)?'':when.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}),r.file?'STL '+(num(r.fileSize)<1e5?'under 0.1':fx(num(r.fileSize)/1e6,1))+' MB':r.sample?'':'no STL'].filter(Boolean).join(' · ');
+    for(const[a,t]of[['open','Open'],...(r.file?[['stl','Get STL']]:[]),['del',sure===r.id?'Delete for good':'Delete']]){
+      const b=document.createElement('button');b.dataset.a=a;b.textContent=t;b.setAttribute('aria-label',t+': '+n.value);if(a==='del'&&sure===r.id)b.className='sure';if(a==='stl'&&hosted&&!dl)b.hidden=true;d.append(b)}
+    li.append(n,p,d);return li}));
+  marks();
+}
+const pickResult=()=>({total:R.total,each:R.each,secs:R.secs,grams:R.G,metres:R.M,plates:R.plates,spool:R.spool,cost:R.cost});
+async function saveNow(fresh){
+  if(!store||saving||busy||!M)return;
+  const m=M,old=!fresh&&saved.find(r=>r.id===m.id);
+  const doc={v:1,name:old?old.name:m.name.replace(/\.stl$/i,'').slice(0,120),part:m.name,format:m.format,sample:m.format==='Sample',savedAt:new Date().toISOString(),
+    settings:{...S},turns:[...m.turns],mesh:{...m.g},result:pickResult(),file:m.fileId||null,fileSize:m.file?.size||m.fileSize||0};
+  saving=true;marks();say('');let made=null,why='';
+  try{
+    if(m.file&&!m.fileId)try{made=await store.putFile(m.file);doc.file=made}catch(e){why=e?.why||'the upload failed'}
+    const id=old?m.id:store.id();
+    await store.put(id,doc);m.id=id;m.fileId=doc.file;m.fileSize=doc.fileSize;
+    say(why?`Saved the settings and results, but not the STL, because ${why}.`:old?'Saved estimate updated.':'Saved.');
+  }catch(e){if(made)store.delFile(made).catch(()=>{});say(storeError(e))}
+  saving=false;marks();
+}
+$('save').addEventListener('click',()=>saveNow(false));$('saveNew').addEventListener('click',()=>saveNow(true));
+const DIMS_OK=g=>g&&Array.isArray(g.dims)&&g.dims.length===3&&[...g.dims,g.volume,g.area,g.flat,g.tris].every(Number.isFinite);
+function boxMesh([x,y,z]){const v=[[0,0,0],[x,0,0],[x,y,0],[0,y,0],[0,0,z],[x,0,z],[x,y,z],[0,y,z]];
+  return new Float32Array([0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7].flatMap(i=>v[i]))}
+async function reopen(r){
+  const mine=++job;fail='';busy='Opening '+r.name+'…';msgs();marks();
+  const turns=(Array.isArray(r.turns)?r.turns:[]).filter(t=>Object.hasOwn(TURN,t)),part=String(r.part||r.name);
+  let pos=null,file=null,format=String(r.format||''),lost='';
+  try{
+    if(r.sample)pos=sampleGear();
+    else if(r.file){file=await store.getFile(r.file);const p=parseSTL(await file.arrayBuffer());pos=p.pos;format=p.format}
+  }catch{file=null;lost='The stored STL could not be loaded.'}
+  if(mine!==job)return;
+  busy='';
+  if(!pos&&!DIMS_OK(r.mesh)){fail=lost||'This saved estimate is damaged and cannot be opened.';msgs();marks();return}
+  Object.assign(S,DEFAULTS);restore(r.settings);
+  const o={id:r.id,file,fileId:r.file||null,fileSize:r.fileSize||0,turns};
+  if(pos){turns.forEach(t=>turn(pos,t));useMesh(pos,part,format,o)}
+  else{const g=r.mesh;useMesh(boxMesh(g.dims),part,format,{...o,outline:true,g:{...g,lo:[0,0,0],hi:[...g.dims],side:1}});if(lost){fail=lost;msgs()}}
+  scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+}
+async function removeSaved(r){
+  try{
+    await store.del(r.id);
+    // "Save as new" can share one STL between estimates, so only remove a file nothing else uses.
+    if(r.file&&settled&&!saved.some(x=>x.id!==r.id&&x.file===r.file)){await store.delFile(r.file).catch(()=>{});if(M?.fileId===r.file)M.fileId=null}
+    if(M?.id===r.id)M.id=null;say('');
+  }catch(e){$('saveNote').textContent=storeError(e)}
+  marks();
+}
+$('saves').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const r=saved.find(r=>r.id===b.closest('li').dataset.id);if(!r)return;
+  if(b.dataset.a==='open')reopen(r);
+  if(b.dataset.a==='stl'){b.disabled=true;try{const f=await store.getFile(r.file);await give(String(r.part||r.name).replace(/\.stl$/i,'')+'.stl',f)}catch(x){if(x?.code!=='declined')$('saveNote').textContent='The stored STL could not be downloaded.'}b.disabled=false}
+  if(b.dataset.a==='del'){if(sure===r.id){sure='';b.disabled=true;removeSaved(r)}else{sure=r.id;drawSaves();[...$('saves').children].find(l=>l.dataset.id===r.id)?.querySelector('.sure').focus()}}
+});
+$('saves').addEventListener('change',e=>{
+  const r=saved.find(r=>r.id===e.target.closest('li').dataset.id),v=e.target.value.trim();
+  if(!r||!v||v===r.name){if(r)e.target.value=r.name;return}
+  store.patch(r.id,{name:v}).catch(x=>{$('saveNote').textContent=storeError(x)});
+});
+$('saves').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.target.blur()});
+$('saves').addEventListener('focusout',()=>setTimeout(()=>{if(held)drawSaves()}));
+async function startStore(){
+  marks();
+  try{store=hosted?await cloudStore():localStore()}catch{store=null}
+  if(!store){$('saveNote').textContent='Saving is not available in this view. Sign in to Claude and open the page again.';marks();return}
+  baseNote=store.note;
+  const slow=setTimeout(()=>{$('saveNote').textContent='Still trying to reach your saved estimates…'},1e4);
+  store.watch((rows,final)=>{
+    if(final){clearTimeout(slow);settled=true}
+    saved=rows.sort((a,b)=>String(b.savedAt).localeCompare(String(a.savedAt)));
+    if(final||rows.length)drawSaves();else marks();
+  },e=>{clearTimeout(slow);settled=false;$('saveNote').textContent=storeError(e)+' Reload the page to reconnect.';store=null;marks()});
+  marks();
+}
 
 /* 3D view: the figures above work without it */
 async function start3D(){
@@ -499,7 +733,7 @@ async function start3D(){
   three={mesh,paint,frame};$('wait').remove();mesh(true);
 }
 function start(saved){
-  restore(saved);loadSample();
+  restore(saved);loadSample();startStore();
   start3D().catch(e=>{console.error(e);const w=$('wait');if(w)w.textContent='The 3D preview could not start in this browser. The estimates still work.'});
 }
 window.claude?.hot?.snapshot(()=>({...S}));
