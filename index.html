@@ -96,7 +96,8 @@ td:last-child{text-align:right;white-space:nowrap;padding-left:12px}
 button:disabled{opacity:.45;cursor:default}
 .main{border-color:var(--hot);color:var(--hot)}
 #opt,#conf{display:grid;gap:10px}
-.score{display:flex;align-items:baseline;gap:12px}.score b{font:600 40px/1 var(--mono);letter-spacing:-.04em}.score span{font-weight:600}
+.score{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}#recalc{margin-left:auto}
+#delta{padding:12px 20px;border-bottom:1px solid var(--line);font-size:15px;color:var(--dim)}#delta b{color:var(--ink);font-weight:600}#delta.bad{color:#ff9b9b}.score b{font:600 40px/1 var(--mono);letter-spacing:-.04em}.score span{font-weight:600}
 .track{height:8px;border-radius:4px;background:var(--field);overflow:hidden}.track i{display:block;height:100%;border-radius:4px;background:var(--ink)}
 #confW{margin:0;padding-left:20px;font-size:15px}#confW:empty{display:none}
 .ends{display:flex;justify-content:space-between;font-size:15px;margin-top:4px}
@@ -120,7 +121,7 @@ main{grid-template-columns:minmax(0,1fr)}#stage{border-right:0}
 #sum{grid-template-columns:1fr 1fr}#sum>div{border-top:1px solid var(--line);padding:14px 10px 14px 16px}
 #sum>div:first-child{grid-column:1/-1;border:0}#sum>div:nth-child(2){border-left:0}#sum>div:last-child{grid-column:1/-1;border-left:0}
 #sum div:first-child dd{font-size:44px}
-header,section{padding-inline:16px}.grid,.how,summary,#tools,#msgs{padding-inline:16px}#name{left:16px;right:16px}#dock{padding-inline:16px;font-size:14px}
+header,section,#delta{padding-inline:16px}.grid,.how,summary,#tools,#msgs{padding-inline:16px}#name{left:16px;right:16px}#dock{padding-inline:16px;font-size:14px}
 }
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
@@ -150,9 +151,11 @@ header,section{padding-inline:16px}.grid,.how,summary,#tools,#msgs{padding-inlin
     <div><dt>Filament used</dt><dd id="gram"></dd><small id="gram2"></small></div>
     <div><dt>Parts per spool or pack</dt><dd id="per"></dd><small id="per2"></small></div>
   </dl>
+  <p id="delta" role="status">Change any setting and the cost, time and confidence update right away.</p>
   <section id="conf">
     <h2>Confidence score</h2>
-    <div class="score"><b id="confN"></b><span id="confL"></span></div>
+    <div class="score"><b id="confN"></b><span id="confL"></span><button id="recalc">Recalculate</button></div>
+    <p class="hint" id="recalcT" role="status" hidden></p>
     <div class="track"><i id="confB"></i></div>
     <p class="hint">The chance that a slicer would agree within 15% on both filament and time.</p>
     <table id="confR" aria-label="Likely ranges"></table>
@@ -429,7 +432,7 @@ function sampleGear(){
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const fx=(n,d=1)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
-const money=n=>'$'+fx(n,2);
+const money=n=>'$'+fx(n,n>0&&n<1?3:2); // under a dollar, cents alone would hide small changes
 const hm=s=>{const m=Math.max(1,Math.round(s/60));return Math.floor(m/60)+'h '+m%60+'m'};
 const kgs=g=>g>=1000?fx(g/1000,2)+' kg':fx(g,1)+' g';
 
@@ -485,21 +488,36 @@ function show(skip){
     if(f.show)$('wrap-'+f.id).hidden=!f.show();
   }
 }
+// What the last edited setting did, measured from when the person started on it.
+let edit={k:null};
+const snap=()=>({total:R.total,secs:R.secs,G:R.G,p:Q.p});
+const shown=k=>{const f=FIELDS.find(f=>f.id===k);return f.opts?f.opts.find(o=>o[0]===S[k])[1]:f.u?.[0]==='$'?'$'+S[k]+f.u.slice(1):S[k]+(f.u?(f.u==='%'?'':' ')+f.u:'')};
+function moved(a){
+  const up=(d,t)=>(d>0?'+':'−')+t,c=R.total-a.total,m=Math.round(R.secs/60)-Math.round(a.secs/60),g=R.G-a.G,q=Math.round(Q.p*100)-Math.round(a.p*100),o=[];
+  if(Math.abs(c)>=5e-4)o.push('cost '+up(c,'$'+Math.abs(c).toFixed(Math.abs(c)<1?3:2)));
+  if(m)o.push('time '+up(m,Math.abs(m)<60?Math.abs(m)+' min':hm(Math.abs(m)*60)));
+  if(Math.abs(g)>=.05)o.push('filament '+up(g,kgs(Math.abs(g))));
+  if(q)o.push('confidence '+up(q,Math.abs(q)+' points'));
+  return o.join(', ');
+}
+function tell(name,rest,bad){const b=document.createElement('b');b.textContent=name;$('delta').className=bad?'bad':'';$('delta').replaceChildren(b,rest)}
 function set(k,v,skip){
+  if(R&&Q&&edit.k!==k)edit={k,from:shown(k),at:snap()};
   if(k in PRESETS.std||k==='preset'||k==='infill'||k==='pattern')before=null;
   S[k]=v;
   if(k==='printer'&&v!=='custom'){const{n,...r}=PRINTERS[v];Object.assign(S,r)}
   if(k==='preset'){const{n,...r}=PRESETS[v];Object.assign(S,r)}
   if(k==='material'){S.watts=MATERIALS[v].w;if(MATERIALS[v].d)S.density=MATERIALS[v].d;S.mflow=MATERIALS[v].f}
   show(skip);update();
+  if(edit.at){const to=shown(k),d=moved(edit.at);tell(FIELDS.find(f=>f.id===k).l,to===edit.from?' is back to '+to+'.':` ${edit.from} to ${to}: ${d||'no change to this estimate'}.`)}
 }
 $('form').addEventListener('input',e=>{
   const el=e.target,id=el.id==='infillR'?'infill':el.id,f=FIELDS.find(f=>f.id===id);if(!f)return;
   if(f.opts)return set(id,el.value);
   const v=el.valueAsNumber,ok=v>=f.min&&v<=f.max&&(!INT.has(id)||Number.isInteger(v));
-  if(ok)el.removeAttribute('aria-invalid'),set(id,v,el);else el.setAttribute('aria-invalid','true');
+  if(ok)el.removeAttribute('aria-invalid'),set(id,v,el);else{el.setAttribute('aria-invalid','true');tell(f.l,` needs a ${INT.has(id)?'whole number':'number'} from ${f.min} to ${f.max.toLocaleString('en-US')}. Still using ${shown(id)}.`,true)}
 });
-$('form').addEventListener('focusout',()=>show());
+$('form').addEventListener('focusout',()=>{show();edit={k:null}});
 $('form').addEventListener('click',e=>{
   const b=e.target.closest('[data-s]');
   if(b){const f=FIELDS.find(f=>f.id===b.dataset.s);set(f.id,Math.min(f.max,Math.max(f.min,S[f.id]+ +b.dataset.d)))}
@@ -510,7 +528,7 @@ $('form').addEventListener('click',e=>{
 let M=null,R=null,job=0,busy='',fail='',three=null;
 const gauge=pos=>{const g=measure(pos);if(g.volume>0)try{g.cut=cutLayers(pos,g)}catch(e){console.error(e)}return g};
 function useMesh(pos,name,format,o={}){
-  M={pos,name,format,g:gauge(pos),turns:[],file:null,...o};fail='';before=null;if(!o.id)S.scale=100;$('sample').hidden=format==='Sample';
+  M={pos,name,format,g:gauge(pos),turns:[],file:null,...o};fail='';before=null;edit={k:null};$('delta').className='';$('delta').textContent='Change any setting and the cost, time and confidence update right away.';if(!o.id)S.scale=100;$('sample').hidden=format==='Sample';
   if(!(M.g.volume>0)){fail='This part has no volume, so there is nothing to estimate. It may be a flat surface rather than a solid.'}
   for(const b of document.querySelectorAll('[data-o]'))b.disabled=!!M.outline;
   show();update();three?.mesh(true);marks();
@@ -561,10 +579,19 @@ const span=(v,f,show)=>`${show(v*(1-f))} to ${show(v*(1+f))}`;
 function drawConf(){
   Q=confidence(M.g,S,R);const pct=Math.round(Q.p*100),c=R.cost,rest=c.electricity+c.machine;
   $('conf').hidden=!(M.g.volume>0);
+  $('recalcT').hidden=true;
   $('confN').textContent=pct+'%';$('confL').textContent=Q.label+' confidence';$('confB').style.width=pct+'%';
   $('confR').innerHTML=[['Cost',`${money(c.filament*(1-Q.gr)+rest*(1-Q.tr))} to ${money(c.filament*(1+Q.gr)+rest*(1+Q.tr))}`],['Print time',span(R.secs,Q.tr,hm)],['Filament',span(R.G,Q.gr,kgs)]].map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join('');
   $('confW').replaceChildren(...Q.why.map(t=>{const l=document.createElement('li');l.textContent=t;return l}));
 }
+$('recalc').addEventListener('click',async()=>{
+  const b=$('recalc'),old=snap();b.disabled=true;b.textContent='Recalculating…';
+  await new Promise(r=>setTimeout(r,60)); // let the button repaint before a large part is measured
+  if(!M.outline)M.g=gauge(M.pos);
+  show();update();b.disabled=false;b.textContent='Recalculate';
+  const d=moved(old);$('recalcT').hidden=false;
+  $('recalcT').textContent=`${M.outline?'Recalculated from the saved measurements':'Part measured again and recalculated'} at ${new Date().toLocaleTimeString()}. ${d?'Changed: '+d+'.':'All figures were already up to date.'}`;
+});
 let O=null,before=null;
 const LABEL=g=>g<=10?'Fastest':g<=35?'Leaning fast':g<65?'Balanced':g<90?'Leaning strong':'Strongest';
 const SAME=['lh','walls','infill','pattern','tb'];
@@ -622,11 +649,12 @@ function update(){
 }
 
 /* quote */
+const plain=n=>n.toFixed(n>0&&n<1?3:2);
 const rows=()=>[['Part',M.name],['Size (mm)',`${fx(R.x)} x ${fx(R.y)} x ${fx(R.z)}`],['Quantity',S.qty],['Printer',PRINTERS[S.printer].n],
  ['Preset',presetName()],['Layer height (mm)',S.lh],['Nozzle (mm)',S.nozzle],['Wall loops',S.walls],['Top/bottom layers',S.tb],['Infill',`${S.infill}% ${PATTERNS[S.pattern].n}`],['Supports',SUPPORTS[S.support].n],
  ['Material',MATERIALS[S.material].n],['Filament price ($/kg)',R.perKg.toFixed(2)],['Filament (g)',R.G.toFixed(1)],['Filament (m)',R.M.toFixed(2)],['Strength score (estimate, 0-100)',strength(R,S).toFixed(0)],
  ['Print time',hm(R.secs)],['Print time (hours)',R.hours.toFixed(2)],['Plates',R.plates],['Parts per plate',R.perPlate],['Parts per spool or pack',R.spool],
- ['Filament cost ($)',R.cost.filament.toFixed(2)],['Electricity cost ($)',R.cost.electricity.toFixed(2)],['Machine and markup ($)',R.cost.machine.toFixed(2)],['Total cost ($)',R.total.toFixed(2)],['Cost per part ($)',R.each.toFixed(2)],['Confidence (within 15% of a slicer)',Math.round(Q.p*100)+'%'],['Likely print time',span(R.secs,Q.tr,hm)],['Likely filament',span(R.G,Q.gr,kgs)]];
+ ['Filament cost ($)',plain(R.cost.filament)],['Electricity cost ($)',plain(R.cost.electricity)],['Machine and markup ($)',plain(R.cost.machine)],['Total cost ($)',plain(R.total)],['Cost per part ($)',plain(R.each)],['Confidence (within 15% of a slicer)',Math.round(Q.p*100)+'%'],['Likely print time',span(R.secs,Q.tr,hm)],['Likely filament',span(R.G,Q.gr,kgs)]];
 const text=()=>`PrintCalc 3D estimate
 Part: ${M.name} (${fx(R.x)} × ${fx(R.y)} × ${fx(R.z)} mm)
 Quantity: ${S.qty}
