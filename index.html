@@ -13,11 +13,23 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <style>
 *{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
 [hidden]{display:none!important}
 body{color-scheme:dark;--bg:#131316;--panel:#1c1c20;--field:#27272c;--line:#36363d;--edge:#71717a;--ink:#f4f4f5;--dim:#a9a9b3;--hot:#ff7252;--fil:#f0563a;--ele:#2f8fdc;--mac:#b8860b;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
 margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
 h1,h2,p,dl,dd{margin:0}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 20px;border-bottom:1px solid var(--line)}
+#recent{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:8px 20px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#recent h2{font-size:14px;font-weight:500;color:var(--dim)}
+#chips{list-style:none;margin:0;padding:0;display:flex;gap:8px;flex:none}
+#chips li{flex:none;display:flex;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+#chips li.now{border-color:var(--hot);background:var(--field)}#chips li.wait{opacity:.6}
+#chips button{background:none;border:0}#chips button:hover{background:var(--line)}
+#chips .go{gap:10px;padding:0 4px 0 12px}#chips .go span{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chips .go b{font:500 14px var(--mono);color:var(--dim)}#chips .now .go b{color:var(--ink)}
+#chips li:not(.now) .x{display:none}#chips li:not(.now) .go{padding-right:12px}
+#chips .x{min-width:44px;padding:0 12px;margin-left:8px;border-left:1px solid var(--line);border-radius:0 5px 5px 0;color:var(--dim);font-size:20px}
+#others{flex:none}#recent .ask,#recent .ask:hover{background:#b3261e;border-color:#b3261e;color:#fff;font-size:15px}
 h1{font-size:24px;font-weight:700;letter-spacing:-.02em;margin-right:auto}
 button,.pick{font:inherit;font-weight:500;font-size:15px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 button:hover{border-color:var(--edge)}
@@ -121,6 +133,7 @@ main{grid-template-columns:minmax(0,1fr)}#stage{border-right:0}
 #sum{grid-template-columns:1fr 1fr}#sum>div{border-top:1px solid var(--line);padding:14px 10px 14px 16px}
 #sum>div:first-child{grid-column:1/-1;border:0}#sum>div:nth-child(2){border-left:0}#sum>div:last-child{grid-column:1/-1;border-left:0}
 #sum div:first-child dd{font-size:44px}
+#recent{padding-inline:14px;gap:8px}#recent h2{display:none}#chips .go span{max-width:112px}
 header,section,#delta{padding-inline:16px}.grid,.how,summary,#tools,#msgs{padding-inline:16px}#name{left:16px;right:16px}#dock{padding-inline:16px;font-size:14px}
 }
 </style>
@@ -129,9 +142,9 @@ header,section,#delta{padding-inline:16px}.grid,.how,summary,#tools,#msgs{paddin
 <body>
 <header>
   <h1>PrintCalc 3D</h1>
-  <button id="sample" hidden>Load sample</button>
-  <label class="pick">Open STL file<input type="file" id="file"></label>
+  <label class="pick">Open STL files<input type="file" id="file" multiple></label>
 </header>
+<nav id="recent" aria-label="Recently opened parts" hidden><h2>Recent</h2><ul id="chips"></ul><button id="others">Close others</button></nav>
 <main>
 <div id="stage">
   <div id="view" aria-label="3D preview of the part on the build plate">
@@ -141,6 +154,7 @@ header,section,#delta{padding-inline:16px}.grid,.how,summary,#tools,#msgs{paddin
   <div id="tools">
     <button data-o="fx">Flip 180° X</button><button data-o="fy">Flip 180° Y</button>
     <button data-o="rx">Turn 90° X</button><button data-o="ry">Turn 90° Y</button>
+    <button id="best">Best position</button>
     <button id="over" aria-pressed="true">Show overhangs</button>
     <button id="fit">Zoom to part</button><button id="plate">Whole plate</button>
   </div>
@@ -183,7 +197,7 @@ header,section,#delta{padding-inline:16px}.grid,.how,summary,#tools,#msgs{paddin
     <span id="said" role="status"></span><textarea id="quote" aria-label="Quote text" readonly hidden></textarea>
   </section>
   <section>
-    <h2>Saved estimates</h2><p class="hint" id="saveNote" role="status">Connecting to your saved estimates…</p>
+    <h2>Saved estimates</h2><p class="hint" id="saveNote" role="status">Connecting to your saved estimates…</p><p class="hint">Parts in the recent bar are kept in this browser too, until you remove them.</p>
     <ul id="saves"></ul>
   </section>
   <details><summary><h2>How this was calculated</h2><small>Shell, infill, path length and time, step by step</small></summary>
@@ -194,7 +208,7 @@ header,section,#delta{padding-inline:16px}.grid,.how,summary,#tools,#msgs{paddin
 <div id="form"></div>
 </main>
 <div id="dock"><b id="dCost"></b><span id="dTime"></span><span id="dGram"></span></div>
-<div id="drop" hidden>Drop your STL here</div>
+<div id="drop" hidden>Drop your STL files here</div>
 
 <script type="module">
 /* ---- core: no DOM in this block ---- */
@@ -270,6 +284,26 @@ function measure(p){
 }
 const TURN={fx:(x,y,z)=>[x,-y,-z],fy:(x,y,z)=>[-x,y,-z],rx:(x,y,z)=>[x,-z,y],ry:(x,y,z)=>[z,y,-x]};
 function turn(p,o){for(let i=0;i<p.length;i+=3){const r=TURN[o](p[i],p[i+1],p[i+2]);p[i]=r[0];p[i+1]=r[1];p[i+2]=r[2]}}
+// Which of the six sides should sit on the plate: least overhang to hold up, then a broad base. Gives the turns to get there.
+const SIDES=[[],['fx'],['rx'],['rx','fx'],['ry'],['ry','fx']];
+function bestTurns(p,g){
+  const c=SIDES.map(t=>{ // for each choice: the axis of the file that ends up pointing down, and its sign
+    const d=[0,1,2].map(a=>{const v=[0,0,0];v[a]=1;return t.reduce((w,o)=>TURN[o](...w),v)[2]}),a=d.findIndex(v=>Math.abs(v)>.5);
+    return{t,a,k:-Math.sign(d[a]),low:d[a]>0?g.lo[a]:-g.hi[a],base:0,sup:0}});
+  for(let i=0;i<p.length;i+=9){
+    const ux=p[i+3]-p[i],uy=p[i+4]-p[i+1],uz=p[i+5]-p[i+2],vx=p[i+6]-p[i],vy=p[i+7]-p[i+1],vz=p[i+8]-p[i+2];
+    const n=[uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx],l=Math.hypot(...n);if(!l)continue;
+    for(const s of c){
+      const f=n[s.a]*s.k*g.side;if(f<.7072*l)continue; // not facing down enough to need holding up
+      const h=-s.k*(p[i+s.a]+p[i+3+s.a]+p[i+6+s.a])/3-s.low;
+      if(h<g.dims[s.a]*.002+.02){if(f>.98*l)s.base+=f/2}else s.sup+=f/2*h;
+    }
+  }
+  const V=g.volume*1000;
+  for(const s of c){const foot=g.dims[0]*g.dims[1]*g.dims[2]/g.dims[s.a];s.score=s.sup/V+.1*g.dims[s.a]/Math.sqrt(s.base+1)+.5*Math.max(0,1-s.base/foot/.25)} // the last part: a round side touches only in a thin strip
+  const b=c.reduce((x,y)=>y.score<x.score-1e-6?y:x);
+  return b.score<c[0].score*.7-.05?b.t:[]; // the file's own position wins unless another is clearly better
+}
 function pack(w,d,bx,by){
   const f=(a,b)=>a>0&&b>0?[Math.floor((bx+GAP)/(a+GAP)),Math.floor((by+GAP)/(b+GAP))]:[0,0];
   const a=f(w,d),b=f(d,w),rot=b[0]*b[1]>a[0]*a[1],[cols,rows]=rot?b:a;
@@ -528,31 +562,109 @@ $('form').addEventListener('click',e=>{
 let M=null,R=null,job=0,busy='',fail='',three=null;
 const gauge=pos=>{const g=measure(pos);if(g.volume>0)try{g.cut=cutLayers(pos,g)}catch(e){console.error(e)}return g};
 function useMesh(pos,name,format,o={}){
-  M={pos,name,format,g:gauge(pos),turns:[],file:null,...o};fail='';before=null;edit={k:null};$('delta').className='';$('delta').textContent='Change any setting and the cost, time and confidence update right away.';if(!o.id)S.scale=100;$('sample').hidden=format==='Sample';
+  M={pos,name,format,g:gauge(pos),turns:[],file:null,...o};fail='';before=null;edit={k:null};$('delta').className='';$('delta').textContent='Change any setting and the cost, time and confidence update right away.';if(!o.keep)S.scale=100;
   if(!(M.g.volume>0)){fail='This part has no volume, so there is nothing to estimate. It may be a flat surface rather than a solid.'}
-  for(const b of document.querySelectorAll('[data-o]'))b.disabled=!!M.outline;
-  show();update();three?.mesh(true);marks();
+  for(const b of document.querySelectorAll('[data-o],#best'))b.disabled=!!M.outline;
+  const e=recent.find(x=>x.id===M.rid);if(e)e.seen=Date.now();try{e?localStorage.setItem(LAST,e.id):localStorage.removeItem(LAST)}catch{}
+  show();update();three?.mesh(true);marks();drawRecent();
 }
+function autoTurn(){const t=bestTurns(M.pos,M.g);if(!t.length)return false;t.forEach(o=>{turn(M.pos,o);M.turns.push(o)});M.auto=t;M.g=gauge(M.pos);return true}
+function unTurn(){for(const o of[...M.auto].reverse())for(let i=o[0]==='f'?1:3;i--;)turn(M.pos,o);M.turns.splice(-M.auto.length);M.auto=null;M.g=gauge(M.pos);update();three?.mesh(true)}
 const loadSample=()=>++job&&(busy='',true)&&useMesh(sampleGear(),'Sample gear','Sample');
-async function open(file){
-  if(!file)return;
+async function open(file){ // gives back what went wrong, '' when it opened, or null when something newer took over
   const mine=++job;busy='Reading '+file.name+'…';fail='';msgs();
   await new Promise(r=>setTimeout(r,30));
   try{
     if(file.size>6e8)throw Error('This file is over 600 MB, which is too large to open in a browser. Export it with fewer triangles.');
-    const buf=await file.arrayBuffer(),r=parseSTL(buf);if(mine!==job)return;busy='';useMesh(r.pos,file.name,r.format,{file:new Blob([buf])});
-  }catch(e){if(mine!==job)return;busy='';fail=(e instanceof RangeError?'This file needs more memory than the browser has. Export it with fewer triangles.':e.message)+' The previous part is still shown.';msgs()}
+    const buf=await file.arrayBuffer(),r=parseSTL(buf);if(mine!==job)return null;
+    const blob=new Blob([buf]),m=measure(r.pos),t=m.volume>0?bestTurns(r.pos,m):[];t.forEach(o=>turn(r.pos,o));busy='';
+    useMesh(r.pos,file.name,r.format,{file:blob,turns:[...t],auto:t.length?t:null,rid:addRecent({name:file.name.replace(/\.stl$/i,''),part:file.name,format:r.format,fileSize:blob.size},blob)});return'';
+  }catch(e){if(mine!==job)return null;busy='';return e instanceof RangeError?'This file needs more memory than the browser has. Export it with fewer triangles.':e.message}
 }
-$('file').addEventListener('change',e=>{open(e.target.files[0]);e.target.value=''});
-$('sample').addEventListener('click',loadSample);
+async function openAll(list){
+  const files=[...list],bad=[];if(!files.length)return;
+  for(const f of files){const e=await open(f);if(e===null)return;if(e)bad.push(files.length>1?`${f.name}: ${e}`:e)}
+  if(bad.length)fail=bad.join(' ')+(bad.length===files.length?' The previous part is still shown.':'');
+  else if(files.length>RMAX)fail=`The recent bar holds ${RMAX} parts, so only the last ${RMAX} files were kept there.`;
+  msgs();marks();drawRecent();
+}
+/* recently opened: kept in this browser only, each part with its own settings */
+const RMAX=8,RBYTES=3e8,LAST='printcalc.last';
+let recent=[],rTimer=0;const blobs=new Map(),dirty=new Set();
+const rdb=new Promise((ok,no)=>{const q=indexedDB.open('printcalc-recent',1);q.onupgradeneeded=()=>{q.result.createObjectStore('meta',{keyPath:'id'});q.result.createObjectStore('files')};q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+rdb.catch(()=>{});
+const rrun=async(m,f)=>{const d=await rdb;return new Promise((ok,no)=>{const t=d.transaction(['meta','files'],m),q=f(t.objectStore('meta'),t.objectStore('files'));t.oncomplete=()=>ok(q?.result);t.onabort=t.onerror=()=>no(t.error||q?.error)})};
+const forget=id=>{blobs.delete(id);return rrun('readwrite',(m,f)=>{m.delete(id);f.delete(id)}).catch(()=>{})};
+function addRecent(e,blob){
+  const at=recent.findIndex(x=>e.savedId?x.savedId===e.savedId:x.part===e.part&&x.fileSize===e.fileSize&&!x.savedId);
+  const x={...e,id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),at:Date.now(),seen:Date.now(),blob:!!blob};
+  if(at>=0){forget(recent[at].id);x.at=recent[at].at;recent[at]=x}else recent.unshift(x);
+  const size=()=>recent.reduce((a,r)=>a+(r.blob?r.fileSize:0),0);
+  while(recent.length>1&&(recent.length>RMAX||size()>RBYTES)){const old=recent.filter(r=>r!==x).sort((a,b)=>a.seen-b.seen)[0];recent=recent.filter(r=>r!==old);forget(old.id)}
+  if(blob){
+    blobs.set(x.id,blob);x.mem=true; // settings are only written once the file itself is stored
+    setTimeout(()=>rrun('readwrite',(m,f)=>{f.put(blob,x.id);const{mem,...d}=x;m.put(d)}).then(()=>{if(recent.includes(x)){x.mem=false;blobs.delete(x.id);dirty.add(x);flush()}else forget(x.id)},()=>{}));
+  }
+  return x.id;
+}
+function flush(){
+  clearTimeout(rTimer);const l=[...dirty].filter(e=>recent.includes(e)&&!e.mem);dirty.clear();
+  if(l.length)rrun('readwrite',m=>{for(const{mem,...d}of l)m.put(d)}).catch(()=>{});
+}
+addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+function track(){
+  const e=recent.find(x=>x.id===M?.rid);if(!e)return;
+  Object.assign(e,{settings:{...S},turns:[...M.turns],savedId:M.id||null,file:M.fileId||null,fileSize:M.file?.size||M.fileSize||0,total:R.total});
+  dirty.add(e);clearTimeout(rTimer);rTimer=setTimeout(flush,400);drawRecent();
+}
+function drawRecent(){
+  const ul=$('chips'),ids=recent.map(e=>e.id).join();$('recent').hidden=!recent.length;$('others').hidden=recent.length<2||!recent.some(e=>e.id===M?.rid);
+  if(ul.dataset.ids!==ids){
+    ul.dataset.ids=ids;ul.replaceChildren(...recent.map(e=>{const li=document.createElement('li');li.dataset.r=e.id;li.innerHTML='<button class="go"><span></span><b></b></button><button class="x">×</button>';return li}));ul.dataset.now='';
+  }
+  recent.forEach((e,i)=>{
+    const li=ul.children[i],n=saved.find(r=>r.id===e.savedId)?.name||e.name,now=e.id===M?.rid,[go,x]=li.children;
+    li.className=now?'now':'';go.title=n;go.children[0].textContent=n;go.children[1].textContent=Number.isFinite(e.total)?money(e.total):'';
+    now?go.setAttribute('aria-current','true'):go.removeAttribute('aria-current');if(asked?.b!==x)x.setAttribute('aria-label',`Remove ${n} from recent parts`);
+    if(now&&ul.dataset.now!==e.id){ul.dataset.now=e.id;const bar=$('recent'),a=li.offsetLeft;if(a<bar.scrollLeft||a+li.offsetWidth>bar.scrollLeft+bar.clientWidth)bar.scrollLeft=a-16}
+  });
+}
+// Removing takes two separate taps: the first only asks, and the question goes away by itself.
+let asked=null;
+const unask=()=>{if(!asked)return;clearTimeout(asked.t);asked.b.textContent=asked.was;asked.b.classList.remove('ask');asked=null;drawRecent()};
+function ask(b,q,label){
+  if(asked?.b===b){if(performance.now()-asked.at<400)return false;unask();return true}
+  unask();asked={b,was:b.textContent,at:performance.now(),t:setTimeout(unask,4000)};b.textContent=q;b.classList.add('ask');if(label)b.setAttribute('aria-label',label);b.scrollIntoView({block:'nearest',inline:'nearest'});return false;
+}
+addEventListener('pointerdown',e=>{if(asked&&!asked.b.contains(e.target))unask()});
+$('chips').addEventListener('click',ev=>{
+  const b=ev.target.closest('button');if(!b)return;
+  const li=b.closest('li'),i=recent.findIndex(e=>e.id===li.dataset.r),e=recent[i];if(!e)return;
+  if(b.classList.contains('x')){
+    if(!ask(b,'Remove?',`Remove ${e.name}? Press again to confirm`))return;
+    recent.splice(i,1);forget(e.id);
+    if(e.id===M?.rid){M.rid=null;const next=recent[Math.min(i,recent.length-1)];next?reopen(next,true):loadSample()}
+    drawRecent();($('chips').children[Math.min(i,recent.length-1)]?.firstChild||$('file')).focus({preventScroll:true});
+  }else if(e.id===M?.rid){if(busy){job++;busy='';msgs();marks()}drawRecent()}
+  else{drawRecent();li.classList.add('wait');reopen(e,true)}
+});
+$('others').addEventListener('click',()=>{if(!ask($('others'),`Close ${recent.length-1}?`))return;recent=recent.filter(e=>e.id===M?.rid||(forget(e.id),false));drawRecent();$('chips').firstChild?.firstChild.focus()});
+async function startRecent(last){
+  let rows=[];try{rows=await rrun('readonly',m=>m.getAll())}catch{return}
+  recent=[...recent,...rows.filter(r=>r&&r.settings&&!recent.some(x=>x.id===r.id||x.part===r.part&&x.fileSize===r.fileSize)).sort((a,b)=>b.at-a.at)].slice(0,RMAX);
+  const e=recent.find(x=>x.id===last);drawRecent();
+  if(e&&job===1)await reopen(e,true);
+}
+$('file').addEventListener('change',e=>{openAll(e.target.files);e.target.value=''});
 let depth=0;const hasFile=e=>[...e.dataTransfer?.types||[]].includes('Files');
 addEventListener('dragenter',e=>{if(hasFile(e)){depth++;$('drop').hidden=false}});
 addEventListener('dragleave',()=>{if(--depth<=0){depth=0;$('drop').hidden=true}});
 addEventListener('dragover',e=>e.preventDefault());
-addEventListener('drop',e=>{e.preventDefault();depth=0;$('drop').hidden=true;open(e.dataTransfer.files[0])});
+addEventListener('drop',e=>{e.preventDefault();depth=0;$('drop').hidden=true;openAll(e.dataTransfer.files)});
 $('tools').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.o){turn(M.pos,b.dataset.o);M.turns.push(b.dataset.o);M.g=gauge(M.pos);update();three?.mesh(true)}
+  if(b.dataset.o){turn(M.pos,b.dataset.o);M.turns.push(b.dataset.o);M.auto=null;M.g=gauge(M.pos);update();three?.mesh(true)}
+  if(b.id==='best'){M.auto=null;if(autoTurn()){update();three?.mesh(true)}else{fail='This is already the best position found.';msgs();fail='';three?.frame()}}
   if(b.id==='over'){b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');three?.paint()}
   if(b.id==='fit')three?.frame();
   if(b.id==='plate')three?.frame(true);
@@ -562,6 +674,7 @@ function msgs(){
   const a=[];
   if(busy)a.push([busy]);if(fail)a.push([fail]);
   if(R&&M){
+    if(M.auto)a.push(['Turned to the side that should print best, with the least overhang and a broad base.',[['Use the file\'s own position',unTurn]]]);
     if(R.by&&S.support!=='none'&&R.by.sup<.01)a.push(['No supports are needed in this position, so none are counted.']);
     if(M.outline)a.push(['This estimate was saved without its STL, so the preview shows only the outer size. Open the STL file again to turn or view the part.']);
     const big=Math.max(R.x,R.y,R.z);
@@ -571,7 +684,7 @@ function msgs(){
     if(R.capped)a.push([`Speed is held to about ${fx(R.speed,0)} mm/s, because this ${S.mflow<S.flow?'filament':'printer'} can only melt about ${Math.min(S.flow,S.mflow)} mm³ a second.`]);
   }
   $('msgs').replaceChildren(...a.map(([t,b])=>{const p=document.createElement('p');p.append(t);
-    b?.forEach(([n,v])=>{const x=document.createElement('button');x.textContent='Read as '+n.toLowerCase();x.onclick=()=>{set('scale',v);three?.mesh(true)};p.append(x)});return p}));
+    b?.forEach(([n,v])=>{const x=document.createElement('button');x.textContent=typeof v==='number'?'Read as '+n.toLowerCase():n;x.onclick=typeof v==='number'?()=>{set('scale',v);three?.mesh(true)}:v;p.append(x)});return p}));
 }
 const SHARE=()=>[['Filament',R.cost.filament,'var(--fil)'],['Electricity',R.cost.electricity,'var(--ele)'],['Machine and markup',R.cost.machine,'var(--mac)']];
 let Q=null;
@@ -645,7 +758,7 @@ function update(){
   msgs();
   const v=[q,S.scale,S.bedX,S.bedY,S.bedZ].join();if(v!==lastView){lastView=v;three?.mesh()}
   try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}
-  $('quote').hidden=true;$('said').textContent='';
+  $('quote').hidden=true;$('said').textContent='';track();
 }
 
 /* quote */
@@ -746,6 +859,7 @@ function marks(){
   $('save').textContent=saving?'Saving…':has?'Update saved estimate':'Save estimate';$('saveNew').hidden=!has;
   $('save').disabled=$('saveNew').disabled=!store||saving||!!busy;
   for(const li of $('saves').children)li.classList.toggle('now',li.dataset.id===M?.id);
+  drawRecent();
 }
 function drawSaves(){
   if($('saves').contains(document.activeElement)&&document.activeElement.tagName==='INPUT'){held=true;return}
@@ -768,11 +882,13 @@ async function saveNow(fresh){
   const m=M,old=!fresh&&saved.find(r=>r.id===m.id);
   const doc={v:1,name:old?old.name:m.name.replace(/\.stl$/i,'').slice(0,120),part:m.name,format:m.format,sample:m.format==='Sample',savedAt:new Date().toISOString(),
     settings:{...S},turns:[...m.turns],mesh:{...m.g},result:pickResult(),file:m.fileId||null,fileSize:m.file?.size||m.fileSize||0};
+  if(m.file&&m.fileId&&settled&&!saved.some(r=>r.file===m.fileId))m.fileId=doc.file=null; // that stored copy is gone
   saving=true;marks();say('');let made=null,why='';
   try{
     if(m.file&&!m.fileId)try{made=await store.putFile(m.file,f=>{$('save').textContent=`Saving… ${Math.round(f*100)}%`});doc.file=made}catch(e){if(e?.code)throw e;why=e?.why||'the upload failed'}
     const id=old?m.id:store.id();
     await store.put(id,doc);m.id=id;m.fileId=doc.file;m.fileSize=doc.fileSize;
+    const e=recent.find(x=>x.id===m.rid);if(e){e.savedId=id;e.file=doc.file;dirty.add(e);flush()}
     say(why?`Saved the settings and results, but not the STL, because ${why}.`:old?'Saved estimate updated.':'Saved.');
   }catch(e){
     if(made)store.delFile(made).catch(()=>{});
@@ -786,21 +902,25 @@ $('save').addEventListener('click',()=>saveNow(false));$('saveNew').addEventList
 const DIMS_OK=g=>g&&Array.isArray(g.dims)&&g.dims.length===3&&[...g.dims,g.volume,g.area,g.flat,g.tris].every(Number.isFinite);
 function boxMesh([x,y,z]){const v=[[0,0,0],[x,0,0],[x,y,0],[0,y,0],[0,0,z],[x,0,z],[x,y,z],[0,y,z]];
   return new Float32Array([0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7].flatMap(i=>v[i]))}
-async function reopen(r){
+async function reopen(r,rec){ // r is a saved estimate, or an entry of the recent bar when rec is set
   const mine=++job;fail='';busy='Opening '+r.name+'…';msgs();marks();
   const turns=(Array.isArray(r.turns)?r.turns:[]).filter(t=>Object.hasOwn(TURN,t)),part=String(r.part||r.name);
   let pos=null,file=null,format=String(r.format||''),lost='';
   try{
     if(r.sample)pos=sampleGear();
-    else if(r.file){file=await store.getFile(r.file);const p=parseSTL(await file.arrayBuffer());pos=p.pos;format=p.format}
+    else if(rec?r.blob:r.file){file=rec?blobs.get(r.id)||await rrun('readonly',(m,f)=>f.get(r.id)):await store.getFile(r.file);const p=parseSTL(await file.arrayBuffer());pos=p.pos;format=p.format}
   }catch{file=null;lost='The stored STL could not be loaded.'}
   if(mine!==job)return;
   busy='';
+  if(rec&&!recent.includes(r)){msgs();marks();return}
+  if(rec&&lost){recent=recent.filter(x=>x!==r);forget(r.id);if(!M.rid&&M.format!=='Sample')loadSample();fail=`${r.name} could not be loaded from this browser. Open its STL file again.`;msgs();marks();drawRecent();return}
   if(!pos&&!DIMS_OK(r.mesh)){fail=lost||'This saved estimate is damaged and cannot be opened.';msgs();marks();return}
   Object.assign(S,DEFAULTS);restore(r.settings);
-  const o={id:r.id,file,fileId:r.file||null,fileSize:r.fileSize||0,turns};
+  const o={id:rec?r.savedId:r.id,file,fileId:r.file||null,fileSize:r.fileSize||0,turns,keep:true};
+  o.rid=rec?r.id:addRecent({name:r.name,part,format,sample:!!r.sample,savedId:r.id,fileSize:o.fileSize,...(pos?{}:{mesh:r.mesh})},file);
   if(pos){turns.forEach(t=>turn(pos,t));useMesh(pos,part,format,o)}
   else{const g=r.mesh;useMesh(boxMesh(g.dims),part,format,{...o,outline:true,g:{...g,lo:[0,0,0],hi:[...g.dims],side:1}});if(lost){fail=lost;msgs()}}
+  if(rec)return;
   const was=r.result?.total;if(Number.isFinite(was)&&Math.abs(R.total-was)>Math.max(.005,was*.005))say(`Recalculated with the current method. It was ${money(was)} and ${hm(r.result.secs)} when saved.`);
   scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
 }
@@ -809,6 +929,7 @@ async function removeSaved(r){
     await store.del(r.id);
     // "Save as new" can share one STL between estimates, so only remove a file nothing else uses.
     if(r.file&&settled&&!saved.some(x=>x.id!==r.id&&x.file===r.file)){await store.delFile(r.file).catch(()=>{});if(M?.fileId===r.file)M.fileId=null}
+    for(const e of recent)if(e.savedId===r.id||r.file&&e.file===r.file){if(e.savedId===r.id)e.savedId=null;if(!saved.some(x=>x.id!==r.id&&x.file===e.file))e.file=null;dirty.add(e)}flush();
     if(M?.id===r.id)M.id=null;say('');
   }catch(e){$('saveNote').textContent=storeError(e)}
   marks();
@@ -906,7 +1027,8 @@ async function start3D(){
   three={mesh,paint,frame};$('wait').remove();mesh(true);
 }
 function start(saved){
-  restore(saved);loadSample();startStore();
+  let last=null;try{last=localStorage.getItem(LAST)}catch{}
+  restore(saved);loadSample();startStore();startRecent(last); // the sample clears LAST, so a part that crashes the tab is not reopened forever
   start3D().catch(e=>{console.error(e);const w=$('wait');if(w)w.textContent='The 3D preview could not start in this browser. The estimates still work.'});
 }
 window.claude?.hot?.snapshot(()=>({...S}));
